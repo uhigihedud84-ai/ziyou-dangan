@@ -727,10 +727,10 @@ document.addEventListener('click',async function(e){
  try{
   var href=a.getAttribute('href');
   var base=href.replace(/\.b64$/,'');
-  var parts=[base+'a.b64',base+'b.b64'];
-  var t=''; var ok=true; for(var p of parts){ var r=await fetch(p); if(!r.ok){ ok=false; break; } t+=(await r.text()).trim(); }
-  if(!ok){ t=(await (await fetch(href)).text()).trim(); }
-  var blob=await (await fetch('data:application/pdf;base64,'+t.trim())).blob();
+  var t=''; var got=false;
+  for(var i=1;i<=60;i++){ var r=await fetch(base+'.'+i+'.b64'); if(!r.ok) break; var ct=(await r.text()).replace(/\s/g,''); if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true; }
+  if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t=''; for(var p of parts){ var r2=await fetch(p); if(!r2.ok){ ok=false; break; } t+=(await r2.text()).trim(); } if(!ok){ t=(await (await fetch(href)).text()).trim(); } }
+  var blob=await (await fetch('data:application/pdf;base64,'+t.replace(/\s/g,''))).blob();
   var url=URL.createObjectURL(blob);
   if(a.hasAttribute('download')){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();}
   else if(win)win.location=url; else window.location=url;
