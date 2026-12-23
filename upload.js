@@ -1,0 +1,245 @@
+/* 自由档案：上传新书
+   原理：静态站没有服务器，用户用自己的 GitHub 细粒度令牌（只授权 ziyou-dangan 仓库 Contents 读写）
+   直接调用 GitHub API：先把 PDF 传到 pdf/ 文件夹，再把书目追加进 books.json。
+   首页打开时会自动合并 books.json 里的书。令牌只存在用户自己浏览器里，只发给 api.github.com。 */
+(function () {
+  "use strict";
+  var OWNER = "uhigihedud84-ai", REPO = "ziyou-dangan", BRANCH = "main";
+  var MAX_MB = 20;
+  var Z = window.__ziyou || null;
+
+  function $(id) { return document.getElementById(id); }
+  var uploadView = $("uploadView"), homeView = $("homeView"), detailView = $("detailView");
+  if (!uploadView) return;
+
+  /* ---------- 视图切换 ---------- */
+  function showUpload() {
+    homeView.hidden = true; detailView.hidden = true; uploadView.hidden = false;
+    $("navUpload").setAttribute("aria-pressed", "true");
+    $("navHome").setAttribute("aria-pressed", "false");
+    window.scrollTo(0, 0);
+  }
+  function hideUpload() {
+    uploadView.hidden = true;
+    $("navUpload").setAttribute("aria-pressed", "false");
+  }
+  $("navUpload").addEventListener("click", showUpload);
+  ["navHome", "navShelf", "logoBtn"].forEach(function (id) {
+    var el = $(id); if (el) el.addEventListener("click", hideUpload);
+  });
+
+  /* ---------- 合并 books.json 里的上传书目 ---------- */
+  function loadExtraBooks() {
+    if (!Z) return;
+    fetch("books.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (extra) {
+        if (!Array.isArray(extra) || !extra.length) return;
+        var have = {};
+        Z.BOOKS.forEach(function (b) { have[b.id] = 1; });
+        var fresh = extra.filter(function (b) { return b && b.id && !have[b.id]; });
+        if (!fresh.length) return;
+        /* 新上传的排前面 */
+        fresh.reverse().forEach(function (b) { Z.BOOKS.unshift(b); });
+        Z.renderList();
+        if (location.hash && location.hash.length > 1) Z.openBook(location.hash.slice(1));
+      })
+      .catch(function () { /* books.json 不存在时静默 */ });
+  }
+  loadExtraBooks();
+
+  /* ---------- 令牌保存 ---------- */
+  var tokenInput = $("upToken"), remember = $("upRemember");
+  try {
+    var saved = localStorage.getItem("ziyou_gh_token") || sessionStorage.getItem("ziyou_gh_token");
+    if (saved) { tokenInput.value = saved; remember.checked = !!localStorage.getItem("ziyou_gh_token"); }
+  } catch (e) {}
+  $("upClearToken").addEventListener("click", function () {
+    tokenInput.value = "";
+    try { localStorage.removeItem("ziyou_gh_token"); sessionStorage.removeItem("ziyou_gh_token"); } catch (e) {}
+    setStatus("已清除本机保存的令牌。", "");
+  });
+  function saveToken(t) {
+    try {
+      if (remember.checked) { localStorage.setItem("ziyou_gh_token", t); sessionStorage.removeItem("ziyou_gh_token"); }
+      else { sessionStorage.setItem("ziyou_gh_token", t); localStorage.removeItem("ziyou_gh_token"); }
+    } catch (e) {}
+  }
+
+  /* ---------- 工具 ---------- */
+  var statusEl = $("upStatus"), submitBtn = $("upSubmit");
+  function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = "up-status" + (cls ? " " + cls : ""); }
+  function fmtSize(n) {
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1).replace(/\.0$/, "") + " MB";
+    return Math.max(1, Math.round(n / 1024)) + " KB";
+  }
+  function bufToB64(buf) {
+    var bytes = new Uint8Array(buf), bin = "", CH = 0x8000;
+    for (var i = 0; i < bytes.length; i += CH) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    }
+    return btoa(bin);
+  }
+  function utf8ToB64(s) { return btoa(unescape(encodeURIComponent(s))); }
+  function b64ToUtf8(s) { return decodeURIComponent(escape(atob(s.replace(/\n/g, "")))); }
+
+  function gh(token, path, opts) {
+    opts = opts || {};
+    return fetch("https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/" + path, {
+      method: opts.method || "GET",
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        return { status: r.status, ok: r.ok, data: data };
+      });
+    });
+  }
+  function ghErr(res, what) {
+    if (res.status === 401) return "令牌不对或已过期，重新生成一个再试。";
+    if (res.status === 403 || res.status === 404) return what + "失败：令牌没授权到 ziyou-dangan 仓库，或没给 Contents 读写权限。按上面步骤检查。";
+    if (res.status === 422) return what + "失败：文件可能已存在或太大了。";
+    return what + "失败（" + res.status + "）：" + ((res.data && res.data.message) || "未知错误");
+  }
+
+  /* ---------- 用 PDF 第一页做封面（失败就用文字封面） ---------- */
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      s.onload = function () {
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+            "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+          resolve(window.pdfjsLib);
+        } else reject(new Error("no pdfjs"));
+      };
+      s.onerror = reject;
+      document.head.appendChild(s);
+      setTimeout(function () { reject(new Error("timeout")); }, 9000);
+    });
+  }
+  function coverAndPages(buf) {
+    return loadPdfJs().then(function (pdfjs) {
+      return pdfjs.getDocument({ data: buf.slice(0) }).promise.then(function (doc) {
+        var pages = doc.numPages;
+        return doc.getPage(1).then(function (page) {
+          var vp = page.getViewport({ scale: 1 });
+          var scale = 400 / vp.width;
+          var view = page.getViewport({ scale: scale });
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.round(view.width); canvas.height = Math.round(view.height);
+          return page.render({ canvasContext: canvas.getContext("2d"), viewport: view }).promise.then(function () {
+            return { pages: pages, cover: canvas.toDataURL("image/jpeg", 0.82) };
+          });
+        });
+      });
+    }).catch(function () { return { pages: 0, cover: "" }; });
+  }
+
+  /* ---------- 上传 ---------- */
+  $("upForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var token = tokenInput.value.trim();
+    var file = $("upFile").files[0];
+    var title = $("upTitle").value.trim();
+    var author = $("upAuthor").value.trim();
+    var cat = $("upCat").value;
+    var desc = $("upDesc").value.trim();
+
+    if (!token) return setStatus("先填 GitHub 令牌（上面有生成步骤）。", "err");
+    if (!file) return setStatus("先选 PDF 文件。", "err");
+    if (!title || !author) return setStatus("书名和作者都要填。", "err");
+    if (!$("upRights").checked) return setStatus("请先勾选确认：这本书是自编或公版、可以公开。", "err");
+    if (file.size > MAX_MB * 1024 * 1024) return setStatus("文件超过 " + MAX_MB + " MB，先压缩一下再传。", "err");
+    if (Z && Z.BOOKS.some(function (b) { return b.title === title; })) {
+      return setStatus("站里已经有《" + title + "》了，不用重复传。", "err");
+    }
+
+    submitBtn.disabled = true;
+    saveToken(token);
+    setStatus("正在检查 PDF…", "");
+
+    file.arrayBuffer().then(function (buf) {
+      var head = new Uint8Array(buf.slice(0, 5));
+      var magic = String.fromCharCode.apply(null, head);
+      if (magic.indexOf("%PDF") !== 0) throw new Error("这个文件不是 PDF，换一个。");
+
+      setStatus("正在生成封面…", "");
+      return coverAndPages(buf).then(function (cp) {
+        var stamp = Date.now().toString(36);
+        var fname = "up-" + stamp + ".pdf";
+        var path = "pdf/" + fname;
+        setStatus("正在上传 PDF 到仓库（" + fmtSize(file.size) + "），别关页面…", "");
+        return gh(token, path, {
+          method: "PUT",
+          body: { message: "上传《" + title + "》PDF", content: bufToB64(buf), branch: BRANCH }
+        }).then(function (res) {
+          if (!res.ok) throw new Error(ghErr(res, "上传 PDF"));
+          var entry = {
+            id: "up-" + stamp,
+            title: title,
+            author: author,
+            cat: cat,
+            rights: cat === "self" ? "自编公开" : "公版",
+            rightsClass: cat === "self" ? "r-self" : "r-pub",
+            year: new Date().getFullYear() + "年",
+            lang: "中文",
+            pages: cp.pages ? cp.pages + "页" : "页数未知",
+            size: fmtSize(file.size),
+            coverAlt: "《" + title + "》封面",
+            color: "#33546d",
+            desc: desc || ("《" + title + "》，" + author + "。" + (cat === "self" ? "编者自编并公开。" : "版权已过期的公版经典。")),
+            source: cat === "self" ? "编者自编作品，由编者上传并授权在自由档案公开" : "公版书籍，由上传者确认版权已过期",
+            readUrl: path,
+            pdf: path,
+            pdfName: title + ".pdf",
+            sourceUrl: "https://uhigihedud84-ai.github.io/ziyou-dangan/",
+            sourceLabel: "自由档案",
+            keywords: title + " " + author
+          };
+          if (cp.cover) entry.coverImg = cp.cover;
+          setStatus("PDF 传好了，正在把书加进书目…", "");
+          return addToCatalogue(token, entry, 0).then(function () { return entry; });
+        });
+      });
+    }).then(function (entry) {
+      if (Z) { Z.BOOKS.unshift(entry); Z.renderList(); }
+      setStatus("上传成功！《" + entry.title + "》已加进书目。\n网站约 1 分钟后更新，刷新首页就能看到；在线阅读也等 1 分钟再点。", "ok");
+      $("upForm").reset();
+      tokenInput.value = token;
+    }).catch(function (err) {
+      setStatus(err && err.message ? err.message : "上传失败，检查网络后重试。", "err");
+    }).then(function () { submitBtn.disabled = false; });
+  });
+
+  function addToCatalogue(token, entry, attempt) {
+    return gh(token, "books.json").then(function (res) {
+      var list = [], sha = null;
+      if (res.ok && res.data && res.data.content) {
+        sha = res.data.sha;
+        try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
+        if (!Array.isArray(list)) list = [];
+      } else if (res.status !== 404) {
+        throw new Error(ghErr(res, "读取书目"));
+      }
+      if (!list.some(function (b) { return b.id === entry.id; })) list.push(entry);
+      var body = {
+        message: "书目添加《" + entry.title + "》",
+        content: utf8ToB64(JSON.stringify(list, null, 2)),
+        branch: BRANCH
+      };
+      if (sha) body.sha = sha;
+      return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
+        if (put.ok) return;
+        if ((put.status === 409 || put.status === 422) && attempt < 2) return addToCatalogue(token, entry, attempt + 1);
+        throw new Error(ghErr(put, "更新书目") + "（PDF 已传到仓库，书目没加上，稍后再传一次即可）");
+      });
+    });
+  }
+})();

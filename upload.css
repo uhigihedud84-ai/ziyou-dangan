@@ -1,0 +1,21 @@
+/* 上传页 */
+.up-box{max-width:560px;margin:18px auto 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 18px 20px;box-shadow:var(--shadow)}
+.up-box h2{margin:0 0 4px;font-size:19px}
+.up-box .up-sub{margin:0 0 14px;color:var(--muted);font-size:13.5px}
+.up-field{margin:0 0 13px}
+.up-field label{display:block;font-size:13.5px;font-weight:600;margin:0 0 5px}
+.up-field input[type="text"],.up-field input[type="password"],.up-field select,.up-field textarea{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:14.5px;padding:10px 12px;outline:0}
+.up-field input:focus,.up-field select:focus,.up-field textarea:focus{border-color:var(--teal)}
+.up-field input[type="file"]{width:100%;font-size:14px;padding:8px 0}
+.up-field .hint{font-size:12.5px;color:var(--muted);margin:5px 0 0}
+.up-check{display:flex;gap:9px;align-items:flex-start;font-size:13.5px;margin:0 0 12px;cursor:pointer}
+.up-check input{margin-top:3px;width:17px;height:17px;flex:none}
+.up-token-help{border:1px dashed var(--line);border-radius:9px;padding:11px 13px;font-size:13px;color:var(--muted);margin:0 0 14px;line-height:1.65}
+.up-token-help b{color:var(--ink)}
+.up-submit{width:100%;border:0;border-radius:9px;background:var(--btn);color:#fff;font-size:15.5px;font-weight:700;padding:13px;cursor:pointer;min-height:48px}
+.up-submit:hover{background:var(--btn-hover)}
+.up-submit:disabled{opacity:.55;cursor:default}
+.up-status{margin:13px 0 0;font-size:14px;white-space:pre-line}
+.up-status.err{color:#c62828}
+.up-status.ok{color:#177245}
+.up-clear{background:none;border:0;color:var(--muted);font-size:12.5px;text-decoration:underline;cursor:pointer;padding:4px 0}

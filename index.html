@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="upload.css" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -184,6 +185,7 @@
         <div class="spacer"></div>
         <nav>
           <button type="button" id="navHome" aria-pressed="true">首页</button>
+          <button type="button" id="navUpload" aria-pressed="false">上传</button>
           <button type="button" id="navShelf" aria-pressed="false">我的书架<span class="shelf-count" id="shelfCount" hidden>0</span></button>
         </nav>
       </div>
@@ -240,6 +242,56 @@
       <section id="detailView" hidden>
         <div id="detailBody"></div>
       </section>
+
+      <section id="uploadView" hidden>
+        <div class="up-box">
+          <h2>上传新书</h2>
+          <p class="up-sub">选 PDF、填书名作者，上传后自动加进书目，刷新首页就能看到。只收自编和公版书。</p>
+          <div class="up-token-help">
+            <b>第一次用先拿令牌（只做一次）：</b><br>
+            1. 打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub 生成令牌页</a>，名字随便填，过期时间选长一点；<br>
+            2. Repository access 选 <b>Only select repositories</b>，勾 <b>ziyou-dangan</b>；<br>
+            3. Permissions 里把 <b>Contents</b> 改成 <b>Read and write</b>，点 Generate token，复制那串令牌粘到下面。<br>
+            令牌只存在你自己手机浏览器里，只用来往你的仓库传书，不要发给别人。
+          </div>
+          <form id="upForm">
+            <div class="up-field">
+              <label for="upToken">GitHub 令牌</label>
+              <input type="password" id="upToken" autocomplete="off" placeholder="github_pat_ 开头的那串" />
+              <p class="hint"><label style="display:inline;font-weight:400"><input type="checkbox" id="upRemember" /> 在这台设备记住令牌</label>
+              <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
+            </div>
+            <div class="up-field">
+              <label for="upFile">PDF 文件（最大 20 MB）</label>
+              <input type="file" id="upFile" accept="application/pdf,.pdf" />
+            </div>
+            <div class="up-field">
+              <label for="upTitle">书名</label>
+              <input type="text" id="upTitle" maxlength="60" placeholder="例如：中国历届中央政治局常委人物图鉴" />
+            </div>
+            <div class="up-field">
+              <label for="upAuthor">作者</label>
+              <input type="text" id="upAuthor" maxlength="40" placeholder="例如：吴柯 编" />
+            </div>
+            <div class="up-field">
+              <label for="upCat">分类</label>
+              <select id="upCat">
+                <option value="self">本站自编（我自己编的）</option>
+                <option value="pub">公版经典（版权已过期）</option>
+              </select>
+            </div>
+            <div class="up-field">
+              <label for="upDesc">介绍（可不填）</label>
+              <textarea id="upDesc" rows="3" maxlength="500" placeholder="一两句话介绍这本书"></textarea>
+            </div>
+            <label class="up-check"><input type="checkbox" id="upRights" />
+              <span>我确认：这本书是我自编的，或版权已过期的公版书，可以公开给大家下载。</span></label>
+            <button type="submit" class="up-submit" id="upSubmit">上传并加进书目</button>
+            <p class="up-status" id="upStatus" role="status"></p>
+          </form>
+        </div>
+      </section>
+
 
       <footer>
         <h2>关于自由档案</h2>
@@ -613,6 +665,7 @@
       }
       function goHome(){
         detailView.hidden = true;
+        var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
         homeView.hidden = false;
         try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
       }
@@ -821,6 +874,7 @@
         goHome(); setShelfOnly(true); window.scrollTo(0, 0);
       });
 
+      window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome };
       renderList();
       syncShelfBadge();
       if (location.hash && location.hash.length > 1){
@@ -844,5 +898,6 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
+<script src="upload.js"></script>
 </body>
 </html>
