@@ -28,25 +28,97 @@
     var el = $(id); if (el) el.addEventListener("click", hideUpload);
   });
 
+  /* ---------- 书目读取：绕开 GitHub Pages 缓存 ----------
+     Pages 部署有约1分钟延迟且 CDN 会缓存 books.json，刚上传/删除后刷新容易看到旧书目。
+     这里直接读 GitHub API 里的最新 books.json（提交完立刻生效），失败再退回本站文件。
+     另外把本机刚上传/删除的书记在 localStorage，刷新时先按本机记录显示，
+     等服务器书目跟上后自动清理记录，双保险不吃旧缓存。 */
+  var PENDING_KEY = "ziyou_pending_books";
+  function readPending() {
+    try {
+      var o = JSON.parse(localStorage.getItem(PENDING_KEY) || "{}");
+      if (!o || Date.now() - (o.ts || 0) > 86400000) return { added: [], deleted: [] };
+      return { added: Array.isArray(o.added) ? o.added : [], deleted: Array.isArray(o.deleted) ? o.deleted : [] };
+    } catch (e) { return { added: [], deleted: [] }; }
+  }
+  function writePending(o) {
+    try {
+      if (!o.added.length && !o.deleted.length) localStorage.removeItem(PENDING_KEY);
+      else localStorage.setItem(PENDING_KEY, JSON.stringify({ added: o.added, deleted: o.deleted, ts: Date.now() }));
+    } catch (e) {}
+  }
+  function markAdded(entry) {
+    var o = readPending();
+    o.deleted = o.deleted.filter(function (id) { return id !== entry.id; });
+    if (!o.added.some(function (b) { return b.id === entry.id; })) o.added.push(entry);
+    writePending(o);
+  }
+  function markDeleted(id) {
+    var o = readPending();
+    o.added = o.added.filter(function (b) { return b.id !== id; });
+    if (o.deleted.indexOf(id) < 0) o.deleted.push(id);
+    writePending(o);
+  }
+  function fetchCatalogue() {
+    var api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/books.json?ref=" + BRANCH + "&t=" + Date.now();
+    return fetch(api, { cache: "no-store", headers: { "Accept": "application/vnd.github.raw+json" } })
+      .then(function (r) { if (!r.ok) throw new Error("api " + r.status); return r.json(); })
+      .catch(function () {
+        return fetch("books.json?t=" + Date.now(), { cache: "no-store" })
+          .then(function (r) { if (!r.ok) throw new Error("books " + r.status); return r.json(); });
+      })
+      .then(function (list) { return Array.isArray(list) ? list : []; });
+  }
+  /* 服务器书目 + 本机待同步记录 合并，并清理已同步的记录 */
+  function mergePending(serverList) {
+    var o = readPending(), serverIds = {};
+    serverList.forEach(function (b) { if (b && b.id) serverIds[b.id] = 1; });
+    var added = o.added.filter(function (b) { return !serverIds[b.id]; });
+    var deleted = o.deleted.filter(function (id) { return serverIds[id]; });
+    if (added.length !== o.added.length || deleted.length !== o.deleted.length) {
+      writePending({ added: added, deleted: deleted });
+    }
+    var delSet = {};
+    o.deleted.forEach(function (id) { delSet[id] = 1; });
+    var out = serverList.filter(function (b) { return b && b.id && !delSet[b.id]; });
+    added.forEach(function (b) { out.push(b); });
+    return out;
+  }
+
   /* ---------- 合并 books.json 里的上传书目 ---------- */
   function loadExtraBooks() {
     if (!Z) return;
-    fetch("books.json?t=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : []; })
-      .then(function (extra) {
-        if (!Array.isArray(extra) || !extra.length) return;
+    fetchCatalogue()
+      .then(function (serverList) {
+        var extra = mergePending(serverList);
+        /* 先清掉页面里已不存在的上传书（刚删除的），再补新上传的 */
+        var keep = {};
+        extra.forEach(function (b) { keep[b.id] = 1; });
+        var changed = false;
+        for (var i = Z.BOOKS.length - 1; i >= 0; i--) {
+          var b = Z.BOOKS[i];
+          if (b && typeof b.id === "string" && b.id.indexOf("up-") === 0 && !keep[b.id]) {
+            Z.BOOKS.splice(i, 1); changed = true;
+          }
+        }
         var have = {};
         Z.BOOKS.forEach(function (b) { have[b.id] = 1; });
         var fresh = extra.filter(function (b) { return b && b.id && !have[b.id]; });
-        if (!fresh.length) return;
-        /* 新上传的排前面 */
-        fresh.reverse().forEach(function (b) { Z.BOOKS.unshift(b); });
+        if (fresh.length) {
+          /* 新上传的排前面 */
+          fresh.reverse().forEach(function (b) { Z.BOOKS.unshift(b); });
+          changed = true;
+        }
+        if (!changed) return;
         Z.renderList();
         if (location.hash && location.hash.length > 1) Z.openBook(location.hash.slice(1));
       })
-      .catch(function () { /* books.json 不存在时静默 */ });
+      .catch(function () { /* 书目读取失败时静默，保留内置书 */ });
   }
   loadExtraBooks();
+  /* 回到页面/切回标签时再核对一次最新书目 */
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) loadExtraBooks(); });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) loadExtraBooks(); });
 
   /* ---------- 令牌保存 ---------- */
   var tokenInput = $("upToken"), remember = $("upRemember");
@@ -209,8 +281,10 @@
         });
       });
     }).then(function (entry) {
+      markAdded(entry);
       if (Z) { Z.BOOKS.unshift(entry); Z.renderList(); }
-      setStatus("上传成功！《" + entry.title + "》已加进书目。\n网站约 1 分钟后更新，刷新首页就能看到；在线阅读也等 1 分钟再点。", "ok");
+      setStatus("上传成功！《" + entry.title + "》已加进书目，刷新首页立刻就能看到。", "ok");
+      refreshMyBooks();
       $("upForm").reset();
       tokenInput.value = token;
     }).catch(function (err) {
@@ -274,10 +348,9 @@
     });
   }
   function refreshMyBooks() {
-    fetch("books.json?t=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : []; })
-      .then(renderMyBooks)
-      .catch(function () { renderMyBooks([]); });
+    fetchCatalogue()
+      .then(function (list) { renderMyBooks(mergePending(list)); })
+      .catch(function () { renderMyBooks(mergePending([])); });
   }
   refreshMyBooks();
   $("navUpload").addEventListener("click", refreshMyBooks);
@@ -317,11 +390,12 @@
       });
     }).then(function (del) {
       if (!del.ok) throw new Error(ghErr(del, "删除 PDF") + "（书目已删，网站上看不到了，PDF 文件还留在仓库里）");
+      markDeleted(id);
       if (Z) {
         for (var i = Z.BOOKS.length - 1; i >= 0; i--) if (Z.BOOKS[i].id === id) Z.BOOKS.splice(i, 1);
         Z.renderList();
       }
-      setDelStatus("已删除《" + entry.title + "》。网站约 1 分钟后更新，刷新就看不到了。", "ok");
+      setDelStatus("已删除《" + entry.title + "》，刷新首页立刻就看不到了。", "ok");
       refreshMyBooks();
       if (!detailView.hidden && Z && Z.goHome) Z.goHome();
     }).catch(function (err) {
