@@ -354,7 +354,7 @@
         }
       ];
 
-      var CAT_LABEL = { self: "本站自编", mao: "毛泽东文选", pub: "公版经典" };
+      var CAT_LABEL = { self: "本站自编", pub: "公版经典" };
       var state = { q: "", cat: "all", full: false, shelfOnly: false };
       var SHELF_KEY = "ziyou_shelf_v1";
       var shelf = loadShelf(); /* 书架存 localStorage，刷新/重开还在 */
@@ -427,7 +427,7 @@
         };
         var svg;
         if (book.cat === "mao"){
-          /* 红底黄字：照《毛泽东选集》经典封面——大红底、黄字书名、黄色空心五角星 */
+          /* 红底黄字封面：大红底、黄字书名、黄色空心五角星 */
           var bottom = subMatch ? subMatch[1] : shortAuthor;
           svg = '<svg viewBox="0 0 200 280" preserveAspectRatio="none" aria-hidden="true">' +
             '<rect width="200" height="280" fill="#cf0a12"/>' +
