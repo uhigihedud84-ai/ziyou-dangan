@@ -189,6 +189,7 @@
     opts = opts || {};
     return fetch("https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/" + path, {
       method: opts.method || "GET",
+      cache: "no-store",
       headers: {
         "Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json",
@@ -393,29 +394,51 @@
 
   function deleteBook(id, btn) {
     var token = tokenInput.value.trim();
-    if (!token) { setDelStatus("先在上面填 GitHub 令牌（已保存的话会自动填好），再删。", "err"); showUpload(); return; }
+    if (!token) { setDelStatus("先在上面填 GitHub 令牌（已保存的话会自动填好），再删。", "err"); showUpload(); tokenInput.scrollIntoView(); return; }
     var book = Z ? Z.BOOKS.filter(function (b) { return b.id === id; })[0] : null;
     var title = book ? book.title : id;
     if (!window.confirm("确定删除《" + title + "》吗？\n书目和 PDF 文件都会删掉，删了恢复不了。")) return;
     if (btn) btn.disabled = true;
     saveToken(token);
     setDelStatus("正在删除《" + title + "》…", "");
+    if (delStatusEl) delStatusEl.scrollIntoView({ block: "nearest" });
     var entry = null;
-    gh(token, "books.json").then(function (res) {
-      if (!res.ok || !res.data || !res.data.content) throw new Error(ghErr(res, "读取书目"));
-      var list;
-      try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
-      if (!Array.isArray(list)) list = [];
-      entry = list.filter(function (b) { return b.id === id; })[0] || null;
-      if (!entry || !isUploaded(entry)) throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
-      var rest = list.filter(function (b) { return b.id !== id; });
-      return gh(token, "books.json", {
-        method: "PUT",
-        body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest, null, 2)), sha: res.data.sha, branch: BRANCH }
+    function hideLocally() {
+      /* 书目一删就先在本机标记删除并从页面移除：哪怕后面删 PDF 失败，
+         本机待同步记录也不会再把这本书显示回来。 */
+      markDeleted(id);
+      if (Z) {
+        for (var i = Z.BOOKS.length - 1; i >= 0; i--) if (Z.BOOKS[i].id === id) Z.BOOKS.splice(i, 1);
+        Z.renderList();
+      }
+    }
+    function removeFromCatalogue(attempt) {
+      return gh(token, "books.json").then(function (res) {
+        if (!res.ok || !res.data || !res.data.content) throw new Error(ghErr(res, "读取书目"));
+        var list;
+        try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
+        if (!Array.isArray(list)) list = [];
+        entry = list.filter(function (b) { return b.id === id; })[0] || null;
+        if (!entry) {
+          /* 半删状态：上次书目已删、PDF 没删掉，页面靠本机记录还显示着。
+             用页面上的条目继续把 PDF 删掉，不再报“不在书目里”。 */
+          if (book && isUploaded(book)) { entry = book; hideLocally(); return { ok: true, already: true }; }
+          throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
+        }
+        if (!isUploaded(entry)) throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
+        var rest = list.filter(function (b) { return b.id !== id; });
+        return gh(token, "books.json", {
+          method: "PUT",
+          body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest, null, 2)), sha: res.data.sha, branch: BRANCH }
+        }).then(function (put) {
+          if (put.ok) { hideLocally(); return put; }
+          if ((put.status === 409 || put.status === 422) && attempt < 2) return removeFromCatalogue(attempt + 1);
+          throw new Error(ghErr(put, "删除书目"));
+        });
       });
-    }).then(function (put) {
-      if (!put.ok) throw new Error(ghErr(put, "删除书目"));
-      /* 书目已删，再删 PDF 文件 */
+    }
+    removeFromCatalogue(0).then(function () {
+      /* 书目已删（页面上已消失），再删 PDF 文件 */
       return gh(token, entry.pdf).then(function (res) {
         if (res.status === 404) return { ok: true, gone: true };
         if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找 PDF"));
@@ -425,17 +448,14 @@
         });
       });
     }).then(function (del) {
-      if (!del.ok) throw new Error(ghErr(del, "删除 PDF") + "（书目已删，网站上看不到了，PDF 文件还留在仓库里）");
-      markDeleted(id);
-      if (Z) {
-        for (var i = Z.BOOKS.length - 1; i >= 0; i--) if (Z.BOOKS[i].id === id) Z.BOOKS.splice(i, 1);
-        Z.renderList();
-      }
+      if (!del.ok) throw new Error(ghErr(del, "删除 PDF") + "（书目已删，网站上看不到了，PDF 文件还留在仓库里，再点一次删除可继续删文件）");
       setDelStatus("已删除《" + entry.title + "》，刷新首页立刻就看不到了。", "ok");
       refreshMyBooks();
       if (!detailView.hidden && Z && Z.goHome) Z.goHome();
     }).catch(function (err) {
       setDelStatus(err && err.message ? err.message : "删除失败，检查网络后重试。", "err");
+      if (delStatusEl) delStatusEl.scrollIntoView({ block: "nearest" });
+      refreshMyBooks();
       if (btn) btn.disabled = false;
     });
   }
