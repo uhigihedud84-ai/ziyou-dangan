@@ -37,14 +37,16 @@
   function readPending() {
     try {
       var o = JSON.parse(localStorage.getItem(PENDING_KEY) || "{}");
-      if (!o || Date.now() - (o.ts || 0) > 86400000) return { added: [], deleted: [] };
-      return { added: Array.isArray(o.added) ? o.added : [], deleted: Array.isArray(o.deleted) ? o.deleted : [] };
-    } catch (e) { return { added: [], deleted: [] }; }
+      if (!o || Date.now() - (o.ts || 0) > 86400000) return { added: [], deleted: [], covers: {} };
+      return { added: Array.isArray(o.added) ? o.added : [], deleted: Array.isArray(o.deleted) ? o.deleted : [],
+               covers: (o.covers && typeof o.covers === "object") ? o.covers : {} };
+    } catch (e) { return { added: [], deleted: [], covers: {} }; }
   }
   function writePending(o) {
     try {
-      if (!o.added.length && !o.deleted.length) localStorage.removeItem(PENDING_KEY);
-      else localStorage.setItem(PENDING_KEY, JSON.stringify({ added: o.added, deleted: o.deleted, ts: Date.now() }));
+      var covers = o.covers || {};
+      if (!o.added.length && !o.deleted.length && !Object.keys(covers).length) localStorage.removeItem(PENDING_KEY);
+      else localStorage.setItem(PENDING_KEY, JSON.stringify({ added: o.added, deleted: o.deleted, covers: covers, ts: Date.now() }));
     } catch (e) {}
   }
   function markAdded(entry) {
@@ -53,8 +55,15 @@
     if (!o.added.some(function (b) { return b.id === entry.id; })) o.added.push(entry);
     writePending(o);
   }
+  function markCover(id, dataUrl) {
+    var o = readPending();
+    o.covers[id] = dataUrl;
+    o.added.forEach(function (b) { if (b.id === id) b.coverImg = dataUrl; });
+    writePending(o);
+  }
   function markDeleted(id) {
     var o = readPending();
+    delete o.covers[id];
     o.added = o.added.filter(function (b) { return b.id !== id; });
     if (o.deleted.indexOf(id) < 0) o.deleted.push(id);
     writePending(o);
@@ -75,9 +84,17 @@
     serverList.forEach(function (b) { if (b && b.id) serverIds[b.id] = 1; });
     var added = o.added.filter(function (b) { return !serverIds[b.id]; });
     var deleted = o.deleted.filter(function (id) { return serverIds[id]; });
-    if (added.length !== o.added.length || deleted.length !== o.deleted.length) {
-      writePending({ added: added, deleted: deleted });
+    var covers = {};
+    Object.keys(o.covers).forEach(function (id) {
+      var srv = serverList.filter(function (b) { return b && b.id === id; })[0];
+      if (srv && srv.coverImg !== o.covers[id]) covers[id] = o.covers[id];
+      else if (!srv && added.some(function (b) { return b.id === id; })) covers[id] = o.covers[id];
+    });
+    if (added.length !== o.added.length || deleted.length !== o.deleted.length ||
+        Object.keys(covers).length !== Object.keys(o.covers).length) {
+      writePending({ added: added, deleted: deleted, covers: covers });
     }
+    serverList.forEach(function (b) { if (b && covers[b.id]) b.coverImg = covers[b.id]; });
     var delSet = {};
     o.deleted.forEach(function (id) { delSet[id] = 1; });
     var out = serverList.filter(function (b) { return b && b.id && !delSet[b.id]; });
@@ -103,6 +120,10 @@
         }
         var have = {};
         Z.BOOKS.forEach(function (b) { have[b.id] = 1; });
+        extra.forEach(function (b) {
+          var cur = Z.BOOKS.filter(function (x) { return x.id === b.id; })[0];
+          if (cur && b.coverImg && cur.coverImg !== b.coverImg) { cur.coverImg = b.coverImg; changed = true; }
+        });
         var fresh = extra.filter(function (b) { return b && b.id && !have[b.id]; });
         if (fresh.length) {
           /* 新上传的排前面 */
@@ -339,12 +360,18 @@
       return;
     }
     myBooksEl.innerHTML = mine.map(function (b) {
-      return '<div class="up-mybook"><div class="t"><b>《' + escHtml(b.title) + '》</b>' +
+      return '<div class="up-mybook">' +
+        (b.coverImg ? '<img class="up-thumb" src="' + escHtml(b.coverImg) + '" alt="">' : "") +
+        '<div class="t"><b>《' + escHtml(b.title) + '》</b>' +
         '<span>' + escHtml(b.author || "") + (b.size ? " · " + escHtml(b.size) : "") + '</span></div>' +
+        '<button type="button" class="up-cover" data-cover="' + escHtml(b.id) + '">换封面</button>' +
         '<button type="button" class="up-del" data-del="' + escHtml(b.id) + '">删除</button></div>';
     }).join("");
     Array.prototype.forEach.call(myBooksEl.querySelectorAll("[data-del]"), function (btn) {
       btn.addEventListener("click", function () { deleteBook(btn.getAttribute("data-del"), btn); });
+    });
+    Array.prototype.forEach.call(myBooksEl.querySelectorAll("[data-cover]"), function (btn) {
+      btn.addEventListener("click", function () { pickCover(btn.getAttribute("data-cover"), btn); });
     });
   }
   function refreshMyBooks() {
@@ -404,15 +431,102 @@
     });
   }
 
+  /* ---------- 换封面（只换你上传的书，压缩后存进 books.json） ---------- */
+  var coverInput = document.createElement("input");
+  coverInput.type = "file"; coverInput.accept = "image/*"; coverInput.style.display = "none";
+  document.body.appendChild(coverInput);
+  var coverTarget = null, coverBtn = null;
+  function pickCover(id, btn) {
+    var token = tokenInput.value.trim();
+    if (!token) { setDelStatus("先在上面填 GitHub 令牌（已保存的话会自动填好），再换封面。", "err"); showUpload(); return; }
+    coverTarget = id; coverBtn = btn;
+    coverInput.value = "";
+    coverInput.click();
+  }
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var MAXW = 400, MAXH = 600;
+        var scale = Math.min(1, MAXW / img.naturalWidth, MAXH / img.naturalHeight);
+        var w = Math.max(1, Math.round(img.naturalWidth * scale));
+        var h = Math.max(1, Math.round(img.naturalHeight * scale));
+        var canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("这张图片读不了，换一张试试。")); };
+      img.src = url;
+    });
+  }
+  function saveCover(token, id, dataUrl, attempt) {
+    return gh(token, "books.json").then(function (res) {
+      if (!res.ok || !res.data || !res.data.content) throw new Error(ghErr(res, "读取书目"));
+      var list;
+      try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
+      if (!Array.isArray(list)) list = [];
+      var entry = list.filter(function (b) { return b.id === id; })[0] || null;
+      if (!entry || !isUploaded(entry)) throw new Error("这本书不在你上传的书目里，换不了封面（站里原有的书不能改）。");
+      entry.coverImg = dataUrl;
+      entry.coverAlt = "《" + entry.title + "》封面";
+      return gh(token, "books.json", {
+        method: "PUT",
+        body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list, null, 2)), sha: res.data.sha, branch: BRANCH }
+      }).then(function (put) {
+        if (put.ok) return entry;
+        if ((put.status === 409 || put.status === 422) && attempt < 2) return saveCover(token, id, dataUrl, attempt + 1);
+        throw new Error(ghErr(put, "保存封面"));
+      });
+    });
+  }
+  coverInput.addEventListener("change", function () {
+    var file = coverInput.files && coverInput.files[0];
+    var id = coverTarget, btn = coverBtn;
+    if (!file || !id) return;
+    if (file.type && file.type.indexOf("image/") !== 0) { setDelStatus("请选择图片文件。", "err"); return; }
+    if (file.size > 20 * 1024 * 1024) { setDelStatus("图片超过 20 MB，换一张小一点的。", "err"); return; }
+    var token = tokenInput.value.trim();
+    if (!token) { setDelStatus("先填 GitHub 令牌，再换封面。", "err"); showUpload(); return; }
+    if (btn) btn.disabled = true;
+    saveToken(token);
+    setDelStatus("正在压缩并保存新封面…", "");
+    compressImage(file).then(function (dataUrl) {
+      return saveCover(token, id, dataUrl, 0).then(function (entry) { return { entry: entry, dataUrl: dataUrl }; });
+    }).then(function (r) {
+      markCover(id, r.dataUrl);
+      if (Z) {
+        var cur = Z.BOOKS.filter(function (b) { return b.id === id; })[0];
+        if (cur) cur.coverImg = r.dataUrl;
+        Z.renderList();
+        if (!detailView.hidden && location.hash) Z.openBook(decodeURIComponent(location.hash.slice(1)));
+      }
+      setDelStatus("封面换好了！《" + r.entry.title + "》首页立刻就是新封面。", "ok");
+      refreshMyBooks();
+    }).catch(function (err) {
+      setDelStatus(err && err.message ? err.message : "换封面失败，检查网络后重试。", "err");
+    }).then(function () { if (btn) btn.disabled = false; });
+  });
+
   /* 详情页：你上传的书才显示删除按钮 */
   function addDetailDelete() {
     var id = location.hash ? decodeURIComponent(location.hash.slice(1)) : "";
     if (!id || id.indexOf("up-") !== 0 || detailView.hidden) return;
     if (detailView.querySelector(".detail-del")) return;
+    var wrap = document.createElement("div");
+    wrap.className = "detail-manage";
+    var coverBtn2 = document.createElement("button");
+    coverBtn2.type = "button"; coverBtn2.className = "detail-cover"; coverBtn2.textContent = "换封面";
+    coverBtn2.addEventListener("click", function () { pickCover(id, coverBtn2); });
     var btn = document.createElement("button");
     btn.type = "button"; btn.className = "detail-del"; btn.textContent = "删除这本书";
     btn.addEventListener("click", function () { deleteBook(id, btn); });
-    detailView.appendChild(btn);
+    wrap.appendChild(coverBtn2); wrap.appendChild(btn);
+    detailView.appendChild(wrap);
   }
   new MutationObserver(addDetailDelete).observe(detailView, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
   window.addEventListener("hashchange", function () { setTimeout(addDetailDelete, 50); });
