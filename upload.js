@@ -31,7 +31,7 @@
   /* ---------- 合并 books.json 里的上传书目 ---------- */
   function loadExtraBooks() {
     if (!Z) return;
-    fetch("books.json")
+    fetch("books.json", { cache: "no-cache" })
       .then(function (r) { return r.ok ? r.json() : []; })
       .then(function (extra) {
         if (!Array.isArray(extra) || !extra.length) return;
