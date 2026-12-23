@@ -809,7 +809,9 @@ document.addEventListener('click',async function(e){
  var a=e.target.closest('a[href$=".b64"]'); if(!a) return; e.preventDefault();
  var orig=a.innerHTML; a.innerHTML='正在准备 PDF…';
  try{
-  var t=await (await fetch(a.getAttribute('href'))).text();
+  var href=a.getAttribute('href');
+  var parts=href.endsWith('book1.b64')?['pdf/book1a.b64','pdf/book1b.b64']:[href];
+  var t=''; for(var p of parts){ t+=(await (await fetch(p)).text()).trim(); }
   var bin=atob(t.trim()); var bytes=new Uint8Array(bin.length);
   for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
   var url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
