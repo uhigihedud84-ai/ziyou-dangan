@@ -242,4 +242,105 @@
       });
     });
   }
+
+  /* ---------- 删除我上传的书（只删 books.json 里的，内置书删不掉） ---------- */
+  var myBooksEl = $("upMyBooks"), delStatusEl = $("delStatus");
+  function setDelStatus(msg, cls) {
+    if (delStatusEl) { delStatusEl.textContent = msg; delStatusEl.className = "up-status" + (cls ? " " + cls : ""); }
+  }
+  function escHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function isUploaded(b) {
+    return b && typeof b.id === "string" && b.id.indexOf("up-") === 0 &&
+      typeof b.pdf === "string" && /^pdf\/up-[a-z0-9]+\.pdf$/.test(b.pdf);
+  }
+  function renderMyBooks(list) {
+    if (!myBooksEl) return;
+    var mine = (Array.isArray(list) ? list : []).filter(isUploaded);
+    if (!mine.length) {
+      myBooksEl.innerHTML = '<p class="up-sub">还没有你上传的书。</p>';
+      return;
+    }
+    myBooksEl.innerHTML = mine.map(function (b) {
+      return '<div class="up-mybook"><div class="t"><b>《' + escHtml(b.title) + '》</b>' +
+        '<span>' + escHtml(b.author || "") + (b.size ? " · " + escHtml(b.size) : "") + '</span></div>' +
+        '<button type="button" class="up-del" data-del="' + escHtml(b.id) + '">删除</button></div>';
+    }).join("");
+    Array.prototype.forEach.call(myBooksEl.querySelectorAll("[data-del]"), function (btn) {
+      btn.addEventListener("click", function () { deleteBook(btn.getAttribute("data-del"), btn); });
+    });
+  }
+  function refreshMyBooks() {
+    fetch("books.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(renderMyBooks)
+      .catch(function () { renderMyBooks([]); });
+  }
+  refreshMyBooks();
+  $("navUpload").addEventListener("click", refreshMyBooks);
+
+  function deleteBook(id, btn) {
+    var token = tokenInput.value.trim();
+    if (!token) { setDelStatus("先在上面填 GitHub 令牌（已保存的话会自动填好），再删。", "err"); showUpload(); return; }
+    var book = Z ? Z.BOOKS.filter(function (b) { return b.id === id; })[0] : null;
+    var title = book ? book.title : id;
+    if (!window.confirm("确定删除《" + title + "》吗？\n书目和 PDF 文件都会删掉，删了恢复不了。")) return;
+    if (btn) btn.disabled = true;
+    saveToken(token);
+    setDelStatus("正在删除《" + title + "》…", "");
+    var entry = null;
+    gh(token, "books.json").then(function (res) {
+      if (!res.ok || !res.data || !res.data.content) throw new Error(ghErr(res, "读取书目"));
+      var list;
+      try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
+      if (!Array.isArray(list)) list = [];
+      entry = list.filter(function (b) { return b.id === id; })[0] || null;
+      if (!entry || !isUploaded(entry)) throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
+      var rest = list.filter(function (b) { return b.id !== id; });
+      return gh(token, "books.json", {
+        method: "PUT",
+        body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest, null, 2)), sha: res.data.sha, branch: BRANCH }
+      });
+    }).then(function (put) {
+      if (!put.ok) throw new Error(ghErr(put, "删除书目"));
+      /* 书目已删，再删 PDF 文件 */
+      return gh(token, entry.pdf).then(function (res) {
+        if (res.status === 404) return { ok: true, gone: true };
+        if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找 PDF"));
+        return gh(token, entry.pdf, {
+          method: "DELETE",
+          body: { message: "删除《" + entry.title + "》PDF", sha: res.data.sha, branch: BRANCH }
+        });
+      });
+    }).then(function (del) {
+      if (!del.ok) throw new Error(ghErr(del, "删除 PDF") + "（书目已删，网站上看不到了，PDF 文件还留在仓库里）");
+      if (Z) {
+        for (var i = Z.BOOKS.length - 1; i >= 0; i--) if (Z.BOOKS[i].id === id) Z.BOOKS.splice(i, 1);
+        Z.renderList();
+      }
+      setDelStatus("已删除《" + entry.title + "》。网站约 1 分钟后更新，刷新就看不到了。", "ok");
+      refreshMyBooks();
+      if (!detailView.hidden && Z && Z.goHome) Z.goHome();
+    }).catch(function (err) {
+      setDelStatus(err && err.message ? err.message : "删除失败，检查网络后重试。", "err");
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  /* 详情页：你上传的书才显示删除按钮 */
+  function addDetailDelete() {
+    var id = location.hash ? decodeURIComponent(location.hash.slice(1)) : "";
+    if (!id || id.indexOf("up-") !== 0 || detailView.hidden) return;
+    if (detailView.querySelector(".detail-del")) return;
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "detail-del"; btn.textContent = "删除这本书";
+    btn.addEventListener("click", function () { deleteBook(id, btn); });
+    detailView.appendChild(btn);
+  }
+  new MutationObserver(addDetailDelete).observe(detailView, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  window.addEventListener("hashchange", function () { setTimeout(addDetailDelete, 50); });
+
 })();
