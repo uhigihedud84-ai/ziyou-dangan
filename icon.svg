@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#23236b"/>
+  <path d="M256 118c-34-26-84-34-132-26v286c48-8 98 0 132 26 34-26 84-34 132-26V92c-48-8-98 0-132 26z" fill="#ffffff"/>
+  <path d="M256 118v286" stroke="#23236b" stroke-width="10"/>
+  <path d="M152 150c28-4 56 0 80 12v184c-24-12-52-16-80-12zM360 150c-28-4-56 0-80 12v184c24-12 52-16 80-12z" fill="#e3f0fb"/>
+  <text x="256" y="468" text-anchor="middle" font-family="'Noto Serif SC','Songti SC',serif" font-size="54" font-weight="700" letter-spacing="10" fill="#ffd54f">自由档案</text>
+</svg>

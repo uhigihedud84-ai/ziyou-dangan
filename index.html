@@ -4,7 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#23236b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="自由档案" />
+    <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="stylesheet" href="upload.css?v=20261223e" />
     <title>自由档案 · 公开合法书籍</title>
@@ -188,6 +195,7 @@
           <button type="button" id="navHome" aria-pressed="true">首页</button>
           <button type="button" id="navUpload" aria-pressed="false">上传</button>
           <button type="button" id="navShelf" aria-pressed="false">我的书架<span class="shelf-count" id="shelfCount" hidden>0</span></button>
+          <button type="button" id="navInstall" hidden>装到桌面</button>
         </nav>
       </div>
     </header>
@@ -898,5 +906,32 @@ document.addEventListener('click',async function(e){
 });
 </script>
 <script src="upload.js?v=20261223e" defer></script>
+<script>
+(function(){
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function(){
+      navigator.serviceWorker.register("sw.js").catch(function(){});
+    });
+  }
+  var btn = document.getElementById("navInstall");
+  var standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+  if (standalone) return;
+  var deferred = null;
+  window.addEventListener("beforeinstallprompt", function(e){
+    e.preventDefault(); deferred = e; btn.hidden = false;
+  });
+  /* no install prompt (some browsers): still show the button with manual steps */
+  setTimeout(function(){ if (!deferred) btn.hidden = false; }, 2500);
+  window.addEventListener("appinstalled", function(){ btn.hidden = true; deferred = null; });
+  btn.addEventListener("click", function(){
+    if (deferred) {
+      deferred.prompt();
+      deferred.userChoice.then(function(){ deferred = null; btn.hidden = true; });
+    } else {
+      alert("点浏览器右上角 ⋮，选「添加到主屏幕」或「安装应用」，桌面上就会有自由档案图标。");
+    }
+  });
+})();
+</script>
 </body>
 </html>
