@@ -31,7 +31,7 @@
   /* ---------- 合并 books.json 里的上传书目 ---------- */
   function loadExtraBooks() {
     if (!Z) return;
-    fetch("books.json?t=" + Date.now(), { cache: "no-store" })
+    fetch("books.json")
       .then(function (r) { return r.ok ? r.json() : []; })
       .then(function (extra) {
         if (!Array.isArray(extra) || !extra.length) return;
@@ -130,12 +130,12 @@
         var pages = doc.numPages;
         return doc.getPage(1).then(function (page) {
           var vp = page.getViewport({ scale: 1 });
-          var scale = 400 / vp.width;
+          var scale = 300 / vp.width;
           var view = page.getViewport({ scale: scale });
           var canvas = document.createElement("canvas");
           canvas.width = Math.round(view.width); canvas.height = Math.round(view.height);
           return page.render({ canvasContext: canvas.getContext("2d"), viewport: view }).promise.then(function () {
-            return { pages: pages, cover: canvas.toDataURL("image/jpeg", 0.82) };
+            return { pages: pages, cover: canvas.toDataURL("image/jpeg", 0.7) };
           });
         });
       });
