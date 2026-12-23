@@ -726,8 +726,10 @@ document.addEventListener('click',async function(e){
  var orig=a.innerHTML; a.innerHTML='正在准备 PDF…'; var win=a.hasAttribute('download')?null:window.open('','_blank'); if(win)win.document.write('正在打开 PDF…');
  try{
   var href=a.getAttribute('href');
-  var parts=href.endsWith('book1.b64')?['pdf/book1a.b64','pdf/book1b.b64']:(href.endsWith('book11.b64')?['pdf/book11a.b64','pdf/book11b.b64']:[href]);
-  var t=''; for(var p of parts){ t+=(await (await fetch(p)).text()).trim(); }
+  var base=href.replace(/\.b64$/,'');
+  var parts=[base+'a.b64',base+'b.b64'];
+  var t=''; var ok=true; for(var p of parts){ var r=await fetch(p); if(!r.ok){ ok=false; break; } t+=(await r.text()).trim(); }
+  if(!ok){ t=(await (await fetch(href)).text()).trim(); }
   var blob=await (await fetch('data:application/pdf;base64,'+t.trim())).blob();
   var url=URL.createObjectURL(blob);
   if(a.hasAttribute('download')){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();}
