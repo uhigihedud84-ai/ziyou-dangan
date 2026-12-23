@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261223d" />
+    <link rel="stylesheet" href="upload.css?v=20261223e" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -248,13 +248,6 @@
         <div class="up-box">
           <h2>上传新书</h2>
           <p class="up-sub">选 PDF、填书名作者，上传后自动加进书目，刷新首页就能看到。只收自编和公版书。</p>
-          <div class="up-token-help">
-            <b>第一次用先拿令牌（只做一次）：</b><br>
-            1. 打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub 生成令牌页</a>，名字随便填，过期时间选长一点；<br>
-            2. Repository access 选 <b>Only select repositories</b>，勾 <b>ziyou-dangan</b>；<br>
-            3. Permissions 里把 <b>Contents</b> 改成 <b>Read and write</b>，点 Generate token，复制那串令牌粘到下面。<br>
-            令牌只存在你自己手机浏览器里，只用来往你的仓库传书，不要发给别人。
-          </div>
           <form id="upForm">
             <div class="up-field">
               <label for="upToken">GitHub 令牌</label>
@@ -904,6 +897,6 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261223d" defer></script>
+<script src="upload.js?v=20261223e" defer></script>
 </body>
 </html>

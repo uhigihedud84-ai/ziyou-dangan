@@ -10,8 +10,6 @@
 .up-field .hint{font-size:12.5px;color:var(--muted);margin:5px 0 0}
 .up-check{display:flex;gap:9px;align-items:flex-start;font-size:13.5px;margin:0 0 12px;cursor:pointer}
 .up-check input{margin-top:3px;width:17px;height:17px;flex:none}
-.up-token-help{border:1px dashed var(--line);border-radius:9px;padding:11px 13px;font-size:13px;color:var(--muted);margin:0 0 14px;line-height:1.65}
-.up-token-help b{color:var(--ink)}
 .up-submit{width:100%;border:0;border-radius:9px;background:var(--btn);color:#fff;font-size:15.5px;font-weight:700;padding:13px;cursor:pointer;min-height:48px}
 .up-submit:hover{background:var(--btn-hover)}
 .up-submit:disabled{opacity:.55;cursor:default}
