@@ -61,6 +61,12 @@
     o.added.forEach(function (b) { if (b.id === id) b.coverImg = dataUrl; });
     writePending(o);
   }
+  function clearCoverPending(id, oldUrl) {
+    var o = readPending();
+    delete o.covers[id];
+    o.added.forEach(function (b) { if (b.id === id) { if (oldUrl) b.coverImg = oldUrl; else delete b.coverImg; } });
+    writePending(o);
+  }
   function markDeleted(id) {
     var o = readPending();
     delete o.covers[id];
@@ -173,7 +179,10 @@
     }
     return btoa(bin);
   }
-  function utf8ToB64(s) { return btoa(unescape(encodeURIComponent(s))); }
+  function utf8ToB64(s) {
+    if (window.TextEncoder) return bufToB64(new TextEncoder().encode(s));
+    return btoa(unescape(encodeURIComponent(s)));
+  }
   function b64ToUtf8(s) { return decodeURIComponent(escape(atob(s.replace(/\n/g, "")))); }
 
   function gh(token, path, opts) {
@@ -444,28 +453,49 @@
     coverInput.click();
   }
   function compressImage(file) {
-    return new Promise(function (resolve, reject) {
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function () {
-        URL.revokeObjectURL(url);
-        var MAXW = 400, MAXH = 600;
-        var scale = Math.min(1, MAXW / img.naturalWidth, MAXH / img.naturalHeight);
-        var w = Math.max(1, Math.round(img.naturalWidth * scale));
-        var h = Math.max(1, Math.round(img.naturalHeight * scale));
-        var canvas = document.createElement("canvas");
-        canvas.width = w; canvas.height = h;
-        var ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("这张图片读不了，换一张试试。")); };
-      img.src = url;
-    });
+    /* 封面在首页只有约120px宽，320px足够清晰；优先 WebP，体积约为 JPEG 一半，
+       books.json 更小、保存和读取都更快。不支持 WebP 时自动退回 JPEG。 */
+    var MAXW = 320, MAXH = 480;
+    function drawAndEncode(src, sw, sh) {
+      var scale = Math.min(1, MAXW / sw, MAXH / sh);
+      var w = Math.max(1, Math.round(sw * scale));
+      var h = Math.max(1, Math.round(sh * scale));
+      var canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      var ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(src, 0, 0, w, h);
+      var out = canvas.toDataURL("image/webp", 0.75);
+      if (out.indexOf("data:image/webp") !== 0) out = canvas.toDataURL("image/jpeg", 0.72);
+      return out;
+    }
+    function viaImage() {
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          URL.revokeObjectURL(url);
+          try { resolve(drawAndEncode(img, img.naturalWidth, img.naturalHeight)); }
+          catch (e) { reject(new Error("这张图片读不了，换一张试试。")); }
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("这张图片读不了，换一张试试。")); };
+        img.src = url;
+      });
+    }
+    /* createImageBitmap 可在解码时就缩小，大照片不用先完整解码，明显更快 */
+    if (window.createImageBitmap) {
+      return createImageBitmap(file, { resizeWidth: MAXW, resizeQuality: "medium", imageOrientation: "from-image" })
+        .then(function (bmp) {
+          var out = drawAndEncode(bmp, bmp.width, bmp.height);
+          if (bmp.close) bmp.close();
+          return out;
+        })
+        .catch(viaImage);
+    }
+    return viaImage();
   }
-  function saveCover(token, id, dataUrl, attempt) {
-    return gh(token, "books.json").then(function (res) {
+  function saveCover(token, id, dataUrl, attempt, pre) {
+    return (pre || gh(token, "books.json")).then(function (res) {
       if (!res.ok || !res.data || !res.data.content) throw new Error(ghErr(res, "读取书目"));
       var list;
       try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
@@ -476,7 +506,7 @@
       entry.coverAlt = "《" + entry.title + "》封面";
       return gh(token, "books.json", {
         method: "PUT",
-        body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list, null, 2)), sha: res.data.sha, branch: BRANCH }
+        body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list)), sha: res.data.sha, branch: BRANCH }
       }).then(function (put) {
         if (put.ok) return entry;
         if ((put.status === 409 || put.status === 422) && attempt < 2) return saveCover(token, id, dataUrl, attempt + 1);
@@ -494,20 +524,33 @@
     if (!token) { setDelStatus("先填 GitHub 令牌，再换封面。", "err"); showUpload(); return; }
     if (btn) btn.disabled = true;
     saveToken(token);
-    setDelStatus("正在压缩并保存新封面…", "");
+    setDelStatus("正在换封面…", "");
+    var cur0 = Z ? Z.BOOKS.filter(function (b) { return b.id === id; })[0] : null;
+    var oldCover = cur0 ? (cur0.coverImg || "") : "";
+    /* 压缩图片的同时并行读取书目，省一次等待 */
+    var catalogue = gh(token, "books.json");
+    catalogue.catch(function () {});
     compressImage(file).then(function (dataUrl) {
-      return saveCover(token, id, dataUrl, 0).then(function (entry) { return { entry: entry, dataUrl: dataUrl }; });
-    }).then(function (r) {
-      markCover(id, r.dataUrl);
-      if (Z) {
-        var cur = Z.BOOKS.filter(function (b) { return b.id === id; })[0];
-        if (cur) cur.coverImg = r.dataUrl;
-        Z.renderList();
-        if (!detailView.hidden && location.hash) Z.openBook(decodeURIComponent(location.hash.slice(1)));
+      /* 先立刻显示新封面，保存放到后台，体感不用等网络 */
+      markCover(id, dataUrl);
+      if (Z && cur0) { cur0.coverImg = dataUrl; Z.renderList(); }
+      if (btn && btn.closest) {
+        var row = btn.closest(".up-mybook");
+        var thumb = row ? row.querySelector(".up-thumb") : null;
+        if (thumb) thumb.src = dataUrl;
       }
-      setDelStatus("封面换好了！《" + r.entry.title + "》首页立刻就是新封面。", "ok");
-      refreshMyBooks();
+      setDelStatus("新封面已显示，正在保存…", "");
+      return saveCover(token, id, dataUrl, 0, catalogue).then(function (entry) { return entry; });
+    }).then(function (entry) {
+      if (!detailView.hidden && location.hash && Z) Z.openBook(decodeURIComponent(location.hash.slice(1)));
+      setDelStatus("封面换好了！《" + entry.title + "》首页立刻就是新封面。", "ok");
     }).catch(function (err) {
+      /* 保存失败就把封面换回原来的，不留假象 */
+      clearCoverPending(id, oldCover);
+      if (Z && cur0) {
+        if (oldCover) cur0.coverImg = oldCover; else delete cur0.coverImg;
+        Z.renderList();
+      }
       setDelStatus(err && err.message ? err.message : "换封面失败，检查网络后重试。", "err");
     }).then(function () { if (btn) btn.disabled = false; });
   });
