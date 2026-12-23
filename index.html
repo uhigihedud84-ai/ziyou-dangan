@@ -462,7 +462,29 @@
 
       var CAT_LABEL = { self: "本站自编", mao: "毛泽东文选", pub: "公版经典" };
       var state = { q: "", cat: "all", full: false, shelfOnly: false };
-      var shelf = {}; /* 本次打开期间的书架（不做持久保存） */
+      var SHELF_KEY = "ziyou_shelf_v1";
+      var shelf = loadShelf(); /* 书架存 localStorage，刷新/重开还在 */
+      function loadShelf(){
+        var s = {};
+        try {
+          var ids = JSON.parse(localStorage.getItem(SHELF_KEY) || "[]");
+          if (Array.isArray(ids)) ids.forEach(function(id){ if (typeof id === "string" && id) s[id] = true; });
+        } catch (e) {}
+        return s;
+      }
+      function saveShelf(){
+        try {
+          var ids = [];
+          for (var k in shelf) if (shelf[k]) ids.push(k);
+          localStorage.setItem(SHELF_KEY, JSON.stringify(ids));
+        } catch (e) {}
+      }
+      window.addEventListener("storage", function(e){
+        if (e.key !== SHELF_KEY) return;
+        shelf = loadShelf();
+        syncShelfBadge();
+        renderList();
+      });
 
       var gridEl = document.getElementById("grid");
       var emptyEl = document.getElementById("empty");
@@ -642,7 +664,7 @@
               '</div>' +
             '</div>' +
             '<a class="big-btn send" href="' + mailHref + '">发送到 ' + ICON.mail + ' 邮箱</a>' +
-            '<p class="shelf-note">书架仅在本次打开期间保留；下载的 PDF 保存在你的设备上。</p>' +
+            '<p class="shelf-note">书架保存在这台设备上，刷新后还在；下载的 PDF 也保存在你的设备上。</p>' +
           '</div>' +
 
           '<div class="d-tabs" role="group" aria-label="书籍信息">' +
@@ -702,6 +724,7 @@
         });
         document.getElementById("shelfBtn").addEventListener("click", function(){
           shelf[book.id] = !shelf[book.id];
+          saveShelf();
           this.setAttribute("aria-pressed", shelf[book.id] ? "true" : "false");
           document.getElementById("shelfBtnText").textContent = shelf[book.id] ? "已加入书架，点此移出" : "加入书架";
           syncShelfBadge();
