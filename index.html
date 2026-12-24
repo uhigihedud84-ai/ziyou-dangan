@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224t" />
+    <link rel="stylesheet" href="upload.css?v=20261224u" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1100,7 +1100,8 @@
           "https://raw.githubusercontent.com/uhigihedud84-ai/ziyou-dangan/main/" + enc
         ];
       };
-      window.__fetchBytes = function(path, onProgress){
+      window.__fetchBytes = function(path, onProgress, opts){
+        opts = opts || {};
         var sources = window.__bookSources(path);
         var attempt = function(url, state){
           return new Promise(function(resolve, reject){
@@ -1167,9 +1168,10 @@
             setTimeout(function(){ if (!settled) { while (started < sources.length) launch(started); } }, 20000);
             setTimeout(function(){
               if (!settled){ settled = true; ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} }); reject(new Error("timeout")); }
-            }, 150000);
+            }, opts.timeoutMs || 150000);
           });
         };
+        if (opts.noRetry) return race();
         return race().catch(function(){
           /* 刚上传还没同步时等2秒再竞速一轮 */
           return new Promise(function(res){ setTimeout(res, 2000); }).then(race);
@@ -1212,6 +1214,82 @@
         return window.__fetchBytes(path).then(function(x){ return new Response(x.buf); });
       };
 
+      /* 旧存 base64 书（内置图鉴等）统一拉取。存法有三种，旧代码只拉整存文件：
+         常委图鉴 book11.b64 只有 5 字节「split」标记、真文件在 book11a/b 两半，
+         atob("split") 抛错没人接，按钮永远卡「正在准备…」；
+         胡图鉴 book1.b64 整存已不在站上、只有 book1a/b 两半；
+         旧上传书是 .1/.2 分片（Vasari 每片倒序存）。
+         先探 a/b 还是 .1 分片、谁先通走谁，都探不到再拉整存；
+         进度百分比封顶 99，拉取不重试第二轮，超时/失败由调用方弹窗恢复按钮。 */
+      window.__b64ToBytes = function(t){
+        t = String(t || "").replace(/\s/g, "");
+        if (!t || t.length % 4 === 1 || /[^A-Za-z0-9+/=]/.test(t)) throw new Error("bad base64");
+        var bin = atob(t), out = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      };
+      window.__fetchLegacyB64 = function(path, onProgress){
+        var base = path.replace(/\.b64$/, "");
+        var dec = function(buf){ return new TextDecoder().decode(buf).replace(/\s/g, ""); };
+        var report = function(pct, bytes, note){
+          if (onProgress) onProgress(pct == null ? null : Math.max(0, Math.min(99, Math.round(pct))), bytes, note);
+        };
+        var fetchAB = function(){
+          var got = [0, 0], tot = [0, 0], txt = ["", ""];
+          var one = function(i, suffix){
+            return window.__fetchBytes(base + suffix + ".b64", function(g, t){
+              got[i] = g; if (t) tot[i] = t;
+              var sum = got[0] + got[1], ts = tot[0] + tot[1];
+              if (ts) report(sum / ts * 100); else report(null, sum);
+            }, { noRetry: true }).then(function(x){
+              txt[i] = dec(x.buf); if (tot[i]) got[i] = tot[i];
+            });
+          };
+          return Promise.all([one(0, "a"), one(1, "b")]).then(function(){ return txt[0] + txt[1]; });
+        };
+        var fetchShards = function(){
+          var t = "", i = 0;
+          var step = function(){
+            i++;
+            return window.__fetchBytes(base + "." + i + ".b64", null, { noRetry: true }).then(function(x){
+              var ct = dec(x.buf);
+              if (/up-artvasari$/.test(base)) ct = ct.split("").reverse().join("");
+              t += ct; report(null, t.length, "第 " + i + " 片");
+              return step();
+            }, function(){ if (!t) throw new Error("no shards"); return t; });
+          };
+          return step();
+        };
+        var fetchWhole = function(){
+          return window.__fetchBytes(path, function(g, t){
+            if (t) report(g / t * 100); else report(null, g);
+          }, { noRetry: true }).then(function(x){
+            var t = dec(x.buf);
+            if (t === "split") return fetchAB();
+            return t;
+          });
+        };
+        var probe = function(p){
+          return Promise.race([window.__probeSource(p),
+            new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("probe timeout")); }, 10000); })]);
+        };
+        return new Promise(function(resolve, reject){
+          var done = false, fails = 0;
+          var win = function(fn){
+            if (done) return; done = true;
+            fn().then(resolve, function(){ fetchWhole().then(resolve, reject); });
+          };
+          var lose = function(){
+            if (++fails >= 2 && !done){ done = true; fetchWhole().then(resolve, reject); }
+          };
+          probe(base + "a.b64").then(function(){ win(fetchAB); }, lose);
+          probe(base + ".1.b64").then(function(){ win(fetchShards); }, lose);
+        }).then(function(t){
+          if (!t || t.length < 100) throw new Error("empty book file");
+          return t;
+        });
+      };
+
       /* ---------- EPUB 在线阅读：和 PDF 一样打开文件本身（原来的形式） ----------
          直存书直接打开本站 EPUB 地址（浏览器/系统接管）；分片书拼好后打开。
          不再用站内 epub.js 阅读器。 */
@@ -1236,7 +1314,7 @@
             if (nx >= nR) return Promise.resolve();
             var i = nx++;
             return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
-              setLabel("正在准备 " + Math.round((doneParts + (total ? got / total : 0)) / nR * 100) + "%");
+              setLabel("正在准备 " + Math.min(99, Math.round((doneParts + (total ? got / total : 0)) / nR * 100)) + "%");
             }).then(function(x){
               bufs[i] = x.buf; doneParts++;
               setLabel("正在准备 " + Math.round(doneParts / nR * 100) + "%");
@@ -1250,19 +1328,12 @@
           return;
         }
         if (/\.b64$/.test(path)){
-          /* 旧分片存的 EPUB：逐片拉 base64 拼回解码后打开文件本身 */
+          /* 旧存 EPUB：统一走旧存拉取（a/b 两半/.1 分片/整存），解码后打开文件本身 */
           setLabel("正在准备…");
-          var base = path.replace(/\.b64$/, ""), t = "";
-          var step = function(i){
-            return window.__fetchBytes(base + "." + i + ".b64").then(function(x){
-              t += new TextDecoder().decode(x.buf).replace(/\s/g, "");
-              return step(i + 1);
-            }, function(){ return t; });
-          };
-          step(1).then(function(all){
-            if (!all) throw new Error("no shards");
-            var bin = atob(all), out = new Uint8Array(bin.length);
-            for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          window.__fetchLegacyB64(path, function(pct, bytes, note){
+            setLabel(pct != null ? "正在准备 " + pct + "%" : "正在准备…" + (note ? " " + note : ""));
+          }).then(function(t){
+            var out = window.__b64ToBytes(t);
             if (btn) btn.innerHTML = orig;
             window.location = URL.createObjectURL(new Blob([out], { type: "application/epub+zip" }));
           }).catch(fail);
@@ -1295,7 +1366,7 @@
             if (nx >= nR) return Promise.resolve();
             var i = nx++;
             return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
-              setLabel("正在准备 " + Math.round((doneParts + (total ? got / total : 0)) / nR * 100) + "%");
+              setLabel("正在准备 " + Math.min(99, Math.round((doneParts + (total ? got / total : 0)) / nR * 100)) + "%");
             }).then(function(x){
               bufs[i] = x.buf; doneParts++;
               setLabel("正在准备 " + Math.round(doneParts / nR * 100) + "%");
@@ -1309,18 +1380,16 @@
           return;
         }
         if (/\.b64$/.test(path)){
-          /* 旧分片（内置书等）：竞速拉回解码后在本页打开 PDF */
+          /* 旧存（内置图鉴等）：统一走旧存拉取（a/b 两半/.1 分片/整存），
+             解码后在本页打开 PDF 本身；失败弹窗并恢复按钮，不无限「正在准备」 */
           setLabel("正在准备…");
-          window.__fetchBytes(path, function(got, total){
-            if (total) setLabel("正在准备 " + Math.round(got / total * 100) + "%");
-          }).then(function(x){
-            var t = new TextDecoder().decode(x.buf).replace(/\s/g, "");
-            if (path.indexOf("up-artvasari") >= 0) t = t.split("").reverse().join("");
-            var bin = atob(t), out = new Uint8Array(bin.length);
-            for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          window.__fetchLegacyB64(path, function(pct, bytes, note){
+            setLabel(pct != null ? "正在准备 " + pct + "%" : "正在准备…" + (note ? " " + note : ""));
+          }).then(function(t){
+            var out = window.__b64ToBytes(t);
             if (btn) btn.innerHTML = orig;
             window.location = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
-          }, fail);
+          }).catch(fail);
           return;
         }
         /* 直存书：直接打开本站 PDF 本身（原来的形式，浏览器边下边看）。
@@ -1609,7 +1678,7 @@ document.addEventListener('click',async function(e){
    var bufs=new Array(n); var nx=0; var doneParts=0;
    async function worker(){ while(nx<n){ var i=nx++;
      var x=await window.__fetchBytes(base+'.'+(i+1)+'.b64',function(got,total){
-       var pct=Math.round((doneParts+(total?got/total:0))/n*100);
+       var pct=Math.min(99,Math.round((doneParts+(total?got/total:0))/n*100));
        setLabel((isDl?'正在下载 ':'正在准备 ')+pct+'%');
      });
      bufs[i]=x.buf; doneParts++; setLabel((isDl?'正在下载 ':'正在准备 ')+Math.round(doneParts/n*100)+'%');
@@ -1620,27 +1689,21 @@ document.addEventListener('click',async function(e){
   }
   if(!/\.b64$/.test(href)){
    var got0=await window.__fetchBytes(href,function(got,total){
-     if(total) setLabel('正在下载 '+Math.round(got/total*100)+'%');
+     if(total) setLabel('正在下载 '+Math.min(99,Math.round(got/total*100))+'%');
    });
    saveBlob(new Blob([got0.buf],{type:mime0}));
    a.innerHTML=orig; return;
   }
-  var t=''; var got=false;
-  for(var i=1;i<=60;i++){ var x2; try{ x2=await window.__fetchBytes(base+'.'+i+'.b64'); }catch(err){ break; }
-    var ct=new TextDecoder().decode(x2.buf).replace(/\s/g,'');
-    if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true;
-    setLabel((isDl?'正在下载 ':'正在准备 ')+'第 '+i+' 片'); }
-  if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t='';
-    for(var p of parts){ try{ var x3=await window.__fetchBytes(p); t+=new TextDecoder().decode(x3.buf).trim(); }catch(err){ ok=false; break; } }
-    if(!ok){ var x4=await window.__fetchBytes(href); t=new TextDecoder().decode(x4.buf).trim(); } }
-  var bin=atob(t.replace(/\s/g,'')); var out=new Uint8Array(bin.length);
-  for(var j=0;j<bin.length;j++) out[j]=bin.charCodeAt(j);
+  var t=await window.__fetchLegacyB64(href,function(pct,bytes,note){
+    setLabel((isDl?'正在下载 ':'正在准备 ')+(pct!=null?pct+'%':(note||'…')));
+  });
+  var out=window.__b64ToBytes(t);
   saveBlob(new Blob([out],{type:mime0}));
  }catch(err){ alert('文件加载失败：网络没拉到这本书。刚上传的书等几分钟再试；老书多半是网络问题，换个网络重试'); }
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224t" defer></script>
+<script src="upload.js?v=20261224u" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
