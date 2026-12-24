@@ -7,14 +7,14 @@
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="manifest.webmanifest" />
     <meta name="theme-color" content="#23236b" />
-    <script>try{var __t=localStorage.getItem("ziyou_theme_v1");if(__t&&["light","dark","aurora1","aurora2","aurora3"].indexOf(__t)>=0)document.documentElement.setAttribute("data-theme",__t);}catch(e){}</script>
+    <script>try{var __t=localStorage.getItem("ziyou_theme_v1");if(__t&&["light","dark","aurora1","aurora2","aurora3"].indexOf(__t)>=0)document.documentElement.setAttribute("data-theme",__t);if(localStorage.getItem("ziyou_banner_closed_v1")==="1")document.documentElement.setAttribute("data-banner-closed","1");}catch(e){}</script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224m" />
+    <link rel="stylesheet" href="upload.css?v=20261224n" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -24,7 +24,7 @@
       :root{
         --bg:#f4f9fb; --surface:#ffffff; --ink:#263238; --muted:#7a8a91; --line:#d7e3e8;
         --teal:#2f9ec4; --teal-dark:#1f7ea3; --btn:#35a6cf; --btn-hover:#2b96bd;
-        --banner:#23236b; --banner-ink:#ffffff;
+        --banner:#23236b; --banner-ink:#ffffff; --brand:#84949c;
         --chip-bg:#eef5f8;
         --badge-bg:#e3f0fb; --badge-ink:#1565c0;
         --badge2-bg:#fdeee8; --badge2-ink:#b3401e;
@@ -36,7 +36,7 @@
         :root{
           --bg:#0e1519; --surface:#16212a; --ink:#e3edf2; --muted:#93a7b1; --line:#26363f;
           --teal:#57b8dc; --teal-dark:#57b8dc; --btn:#1f7ea3; --btn-hover:#2b96bd;
-          --banner:#1b1b4d; --banner-ink:#e8e9ff;
+          --banner:#1b1b4d; --banner-ink:#e8e9ff; --brand:#a9bac2;
           --chip-bg:#1b2a33;
           --badge-bg:#16304d; --badge-ink:#9dbdf2;
           --badge2-bg:#3a2019; --badge2-ink:#f0a58c;
@@ -50,7 +50,7 @@
       html[data-theme="light"]{
         --bg:#f4f9fb; --surface:#ffffff; --ink:#263238; --muted:#64757d; --line:#d7e3e8;
         --teal:#2f9ec4; --teal-dark:#1c7396; --btn:#2b96bd; --btn-hover:#2383a6;
-        --banner:#23236b; --banner-ink:#ffffff; --chip-bg:#eef5f8;
+        --banner:#23236b; --banner-ink:#ffffff; --brand:#84949c; --chip-bg:#eef5f8;
         --badge-bg:#e3f0fb; --badge-ink:#1565c0; --badge2-bg:#fdeee8; --badge2-ink:#b3401e;
         --badge3-bg:#e6f4ec; --badge3-ink:#177245;
         --shadow:0 1px 4px rgba(38,70,83,.12); --cover-shadow:0 2px 8px rgba(38,70,83,.22);
@@ -59,7 +59,7 @@
       html[data-theme="dark"]{
         --bg:#0e1519; --surface:#16212a; --ink:#e3edf2; --muted:#9db2bc; --line:#2b3d47;
         --teal:#57b8dc; --teal-dark:#6fc3e2; --btn:#1f7ea3; --btn-hover:#2b96bd;
-        --banner:#1b1b4d; --banner-ink:#e8e9ff; --chip-bg:#1b2a33;
+        --banner:#1b1b4d; --banner-ink:#e8e9ff; --brand:#a9bac2; --chip-bg:#1b2a33;
         --badge-bg:#16304d; --badge-ink:#9dbdf2; --badge2-bg:#3a2019; --badge2-ink:#f0a58c;
         --badge3-bg:#14301f; --badge3-ink:#8fd3a8;
         --shadow:none; --cover-shadow:0 2px 8px rgba(0,0,0,.5);
@@ -68,7 +68,7 @@
       html[data-theme^="aurora"]{
         --surface:rgba(18,24,38,.78); --ink:#eef3f8; --muted:#b9c6d4; --line:rgba(255,255,255,.22);
         --teal:#6fd3f2; --teal-dark:#8fdcf5; --btn:#1f7ea3; --btn-hover:#2b96bd;
-        --banner:rgba(20,22,60,.72); --banner-ink:#ffffff; --chip-bg:rgba(255,255,255,.12);
+        --banner:rgba(20,22,60,.72); --banner-ink:#ffffff; --brand:#c6d2de; --chip-bg:rgba(255,255,255,.12);
         --badge-bg:rgba(40,90,160,.55); --badge-ink:#c4dcff; --badge2-bg:rgba(150,60,40,.5); --badge2-ink:#ffc9b0;
         --badge3-bg:rgba(30,110,70,.5); --badge3-ink:#a9e8c2;
         --shadow:0 1px 6px rgba(0,0,0,.35); --cover-shadow:0 3px 12px rgba(0,0,0,.55);
@@ -117,6 +117,12 @@
 
       /* 标语 + 横幅 */
       .slogan{text-align:center;color:var(--muted);font-style:italic;font-size:clamp(11.5px,3.9vw,15px);margin:14px 0 11px;letter-spacing:0;white-space:nowrap}
+      /* zylbrary 大标志：横幅叉掉后露出，宽约屏宽一半，小于横幅框 */
+      .brandmark{display:none;text-align:center;font-size:clamp(40px,13.5vw,64px);font-weight:300;letter-spacing:-.02em;line-height:1.08;color:var(--brand);margin:16px 0 0;user-select:none}
+      .brandmark em{font-style:normal;color:var(--teal)}
+      html[data-banner-closed="1"] .brandmark{display:block}
+      html[data-banner-closed="1"] .banner{display:none}
+      html[data-banner-closed="1"] .slogan{margin-top:5px}
       .banner{display:flex;align-items:center;gap:11px;background:var(--banner);color:var(--banner-ink);border-radius:9px;padding:11px 14px;margin:0 0 18px;position:relative;overflow:hidden}
       .banner .star{flex:none;width:34px;height:34px;border-radius:8px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;font-size:18px;color:#ffe9a8}
       .banner p{margin:0;font-size:14.5px;font-weight:600;flex:1;min-width:0}
@@ -350,6 +356,7 @@
 
     <main class="wrap">
       <section id="homeView">
+        <div class="brandmark" aria-label="zylbrary"><em>z</em>ylbrary</div>
         <p class="slogan">通往知识和文化的门户。人人皆可访问。</p>
 
         <div class="banner" id="banner">
@@ -1040,7 +1047,8 @@
       });
       document.getElementById("clearBtn").addEventListener("click", resetAll);
       document.getElementById("bannerClose").addEventListener("click", function(){
-        document.getElementById("banner").hidden = true;
+        document.documentElement.setAttribute("data-banner-closed", "1");
+        try { localStorage.setItem("ziyou_banner_closed_v1", "1"); } catch (e) {}
       });
       document.getElementById("logoBtn").addEventListener("click", function(){
         goHome(function(){ resetAll(); window.scrollTo(0, 0); });
@@ -1445,7 +1453,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224m" defer></script>
+<script src="upload.js?v=20261224n" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
