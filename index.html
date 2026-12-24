@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224g" />
+    <link rel="stylesheet" href="upload.css?v=20261224h" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -380,6 +380,28 @@
           keywords: "胡锦涛 图鉴 吴柯 hu jintao"
         }
       ];
+
+      /* 先用上次缓存的上传书目渲染，避免刷新时只闪 2 本内置图鉴；
+         后台拉到最新书目后以服务器为准更新（见 upload.js loadExtraBooks） */
+      (function(){
+        try {
+          var c = JSON.parse(localStorage.getItem("ziyou_books_cache_v1") || "null");
+          var list = (c && Array.isArray(c.list)) ? c.list.slice() : [];
+          var pend = JSON.parse(localStorage.getItem("ziyou_pending_books") || "{}");
+          if (pend && Date.now() - (pend.ts || 0) <= 86400000) {
+            var del = {}; (pend.deleted || []).forEach(function(id){ del[id] = 1; });
+            list = list.filter(function(b){ return b && b.id && !del[b.id]; });
+            var covers = pend.covers || {};
+            list.forEach(function(b){ if (covers[b.id]) b.coverImg = covers[b.id]; });
+            (pend.added || []).forEach(function(b){
+              if (b && b.id && !list.some(function(x){ return x.id === b.id; })) list.push(b);
+            });
+          }
+          list.reverse().forEach(function(b){
+            if (b && b.id && !BOOKS.some(function(x){ return x.id === b.id; })) BOOKS.unshift(b);
+          });
+        } catch (e) {}
+      })();
 
       var CAT_LABEL = { self: "本站自编", pub: "公版经典" };
       var state = { q: "", cat: "all", full: false, shelfOnly: false };
@@ -873,7 +895,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224g" defer></script>
+<script src="upload.js?v=20261224h" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

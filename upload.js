@@ -76,7 +76,25 @@
   }
   /* 书目带 ETag 条件请求：没变化时 GitHub 回 304、不传那 1MB+ 正文，
      切回页面/反复打开上传页几乎零流量。注意不能带随机参数，否则 ETag 失效。 */
-  var catCache = { etag: "", list: null };
+  var BOOKS_CACHE_KEY = "ziyou_books_cache_v1";
+  function readBooksCache() {
+    try {
+      var c = JSON.parse(localStorage.getItem(BOOKS_CACHE_KEY) || "null");
+      if (c && Array.isArray(c.list)) return c;
+    } catch (e) {}
+    return null;
+  }
+  function writeBooksCache(list, etag) {
+    try {
+      var raw = JSON.stringify({ etag: etag || "", list: list, ts: Date.now() });
+      /* localStorage 约 5MB 上限，书目太大了就不缓存，免得挤掉令牌/书架 */
+      if (raw.length > 4000000) { localStorage.removeItem(BOOKS_CACHE_KEY); return; }
+      localStorage.setItem(BOOKS_CACHE_KEY, raw);
+    } catch (e) {}
+  }
+  /* 用上次缓存的书目+ETag 起步：刷新后条件请求命中 304 就不用重下整份书目 */
+  var bootCache = readBooksCache();
+  var catCache = { etag: (bootCache && bootCache.etag) || "", list: bootCache ? bootCache.list : null };
   function fetchCatalogue() {
     var api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/books.json?ref=" + BRANCH;
     var headers = { "Accept": "application/vnd.github.raw+json" };
@@ -87,14 +105,15 @@
         if (!r.ok) throw new Error("api " + r.status);
         var et = r.headers.get("ETag");
         return r.json().then(function (list) {
-          if (Array.isArray(list)) { catCache.list = list; catCache.etag = et || ""; }
+          if (Array.isArray(list)) { catCache.list = list; catCache.etag = et || ""; writeBooksCache(list, catCache.etag); }
           return list;
         });
       })
       .catch(function () {
         if (catCache.list) return catCache.list;
         return fetch("books.json?t=" + Date.now(), { cache: "no-store" })
-          .then(function (r) { if (!r.ok) throw new Error("books " + r.status); return r.json(); });
+          .then(function (r) { if (!r.ok) throw new Error("books " + r.status); return r.json(); })
+          .then(function (list) { if (Array.isArray(list)) writeBooksCache(list, ""); return list; });
       })
       .then(function (list) { return Array.isArray(list) ? list : []; });
   }
@@ -1113,7 +1132,7 @@
   }
   function isUploaded(b) {
     return b && typeof b.id === "string" && b.id.indexOf("up-") === 0 &&
-      typeof b.pdf === "string" && /^(pdf|epub)\/up-[a-z0-9]+\.(pdf|epub)$/.test(b.pdf);
+      typeof b.pdf === "string" && /^(pdf|epub)\/up-[a-z0-9]+\.(pdf|epub|b64)$/.test(b.pdf);
   }
   function renderMyBooks(list) {
     if (!myBooksEl) return;
