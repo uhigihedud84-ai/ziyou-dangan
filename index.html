@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224r" />
+    <link rel="stylesheet" href="upload.css?v=20261224s" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -808,8 +808,7 @@
           if (!bk) return;
           if (navBookId !== st.id || detailView.hidden) openBook(st.id, { fromHistory: true });
           navView = "reader"; navBookId = st.id;
-          if (bk.format === "epub" || /\.epub$/i.test(bk.pdfName || "") || /\.epub$/i.test(bk.pdf || "")) openEpubReader(bk, bk.pdf, true);
-          /* PDF 在线阅读是打开 PDF 本身（新页），没有站内阅读视图，停在详情页 */
+          /* 在线阅读是打开文件本身（PDF/EPUB 都一样），没有站内阅读视图，停在详情页 */
         } else if (st.view === "library"){
           showLibraryView(true);
         } else if (st.view === "history"){
@@ -971,7 +970,7 @@
           renderList();
         });
         var epubBtn = document.getElementById("epubReadBtn");
-        if (epubBtn) epubBtn.addEventListener("click", function(){ openEpubReader(book, book.pdf); });
+        if (epubBtn) epubBtn.addEventListener("click", function(){ openEpubNative(book, epubBtn); });
         var pdfBtn = document.getElementById("pdfReadBtn");
         if (pdfBtn) pdfBtn.addEventListener("click", function(){ openPdfNative(book, pdfBtn); });
         var menuBtn = document.getElementById("dlMenuBtn");
@@ -1190,112 +1189,65 @@
         return window.__fetchBytes(path).then(function(x){ return new Response(x.buf); });
       };
 
-      /* ---------- EPUB 在线阅读（epub.js，点开才从 CDN 加载） ---------- */
-      var erRendition = null, erBook = null, erFont = 100;
-      function loadScript(src){
-        return new Promise(function(resolve, reject){
-          var s = document.createElement("script");
-          var done = false;
-          s.src = src;
-          s.onload = function(){ if (!done) { done = true; resolve(); } };
-          s.onerror = function(){ if (!done) { done = true; reject(new Error("load fail")); } };
-          document.head.appendChild(s);
-          /* CDN 卡住时别让阅读器一直停在“正在打开” */
-          setTimeout(function(){ if (!done) { done = true; reject(new Error("load timeout")); } }, 15000);
-        });
-      }
-      function openEpubReader(book, path, fromHistory){
-        if (!fromHistory && navView !== "reader") navPush("reader", book.id, "#" + book.id);
-        var box = document.getElementById("epubReader");
-        var view = document.getElementById("erView");
-        document.getElementById("erTitle").textContent = book.title;
-        /* 上一本没关干净就开新书时，先销毁旧阅读器，防翻页串书/内存泄漏 */
-        try { if (erRendition) erRendition.destroy(); } catch (e) {}
-        try { if (erBook) erBook.destroy(); } catch (e) {}
-        erRendition = null; erBook = null;
-        box.hidden = false;
-        view.innerHTML = '<p class="er-msg">正在打开 EPUB…</p>';
-        var libRace = function(pkg){
-          var hosts = ["gcore.jsdelivr.net", "testingcf.jsdelivr.net", "fastly.jsdelivr.net", "cdn.jsdelivr.net"];
-          return new Promise(function(resolve, reject){
-            var fails = 0, done = false;
-            hosts.forEach(function(h, i){
-              setTimeout(function(){
-                if (done) return;
-                loadScript("https://" + h + "/npm/" + pkg).then(function(){
-                  if (!done){ done = true; resolve(); }
-                }, function(){ if (++fails >= hosts.length && !done) reject(new Error("lib fail")); });
-              }, i * 1200);
-            });
-          });
-        };
-        var libs = window.ePub ? Promise.resolve()
-          : libRace("jszip@3.10.1/dist/jszip.min.js")
-              .then(function(){ return libRace("epubjs@0.3.93/dist/epub.min.js"); });
-        libs.then(function(){
-          if (/\.b64$/.test(path) && book.partRaw) {
-            /* 新分片 EPUB：原始字节，3片并行拉回拼好 */
-            var baseR = path.replace(/\.b64$/, ""), nR = book.parts || 0;
-            var bufsR = new Array(nR), nxR = 0;
-            var workerR = function(){
-              if (nxR >= nR) return Promise.resolve();
-              var i = nxR++;
-              return window.__fetchPart(baseR + "." + (i + 1) + ".b64").then(function(r){
-                if (!r.ok) throw new Error(r.status);
-                return r.arrayBuffer();
-              }).then(function(b){ bufsR[i] = b; return workerR(); });
-            };
-            return Promise.all([workerR(), workerR(), workerR()]).then(function(){
-              var total = bufsR.reduce(function(s, b){ return s + b.byteLength; }, 0);
-              var out = new Uint8Array(total), off = 0;
-              bufsR.forEach(function(b){ out.set(new Uint8Array(b), off); off += b.byteLength; });
-              return out.buffer;
-            });
-          }
-          if (/\.b64$/.test(path)) {
-            /* 旧分片存的 EPUB：逐片拉 base64 拼回再解码 */
-            var base = path.replace(/\.b64$/, ""), t = "";
-            var step = function(i){
-              return window.__fetchPart(base + "." + i + ".b64").then(function(r){
-                if (!r.ok) return t;
-                return r.text().then(function(ct){ t += ct.replace(/\s/g, ""); return step(i + 1); });
-              });
-            };
-            return step(1).then(function(all){
-              if (!all) throw new Error("no shards");
-              return fetch("data:application/epub+zip;base64," + all).then(function(r){ return r.arrayBuffer(); });
-            });
-          }
-          return window.__fetchPart(path).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
-        }).then(function(buf){
-          view.innerHTML = "";
-          erBook = window.ePub(buf);
-          erRendition = erBook.renderTo(view, { width: "100%", height: "100%", flow: "paginated", spread: "none" });
-          erRendition.themes.fontSize(erFont + "%");
-          return erRendition.display();
-        }).catch(function(){
-          view.innerHTML = '<p class="er-msg">EPUB 打开失败，检查网络后重试，或点 EPUB 按钮下载到设备看。</p>';
-        });
-      }
+      /* ---------- EPUB 在线阅读：和 PDF 一样打开文件本身（原来的形式） ----------
+         直存书直接打开本站 EPUB 地址（浏览器/系统接管）；分片书拼好后打开。
+         不再用站内 epub.js 阅读器。 */
       function closeEpubReader(){
-        document.getElementById("epubReader").hidden = true;
-        try { if (erRendition) erRendition.destroy(); } catch (e) {}
-        try { if (erBook) erBook.destroy(); } catch (e) {}
-        erRendition = null; erBook = null;
-        document.getElementById("erView").innerHTML = "";
+        var box = document.getElementById("epubReader");
+        if (box) box.hidden = true;
       }
-      document.getElementById("erClose").addEventListener("click", function(){
-        if (navView === "reader" && navDepth > 0) history.back();
-        else closeEpubReader();
-      });
-      document.getElementById("erPrev").addEventListener("click", function(){ if (erRendition) erRendition.prev(); });
-      document.getElementById("erNext").addEventListener("click", function(){ if (erRendition) erRendition.next(); });
-      document.getElementById("erBigger").addEventListener("click", function(){
-        erFont = Math.min(180, erFont + 10); if (erRendition) erRendition.themes.fontSize(erFont + "%");
-      });
-      document.getElementById("erSmaller").addEventListener("click", function(){
-        erFont = Math.max(70, erFont - 10); if (erRendition) erRendition.themes.fontSize(erFont + "%");
-      });
+      function openEpubNative(book, btn){
+        var path = book.pdf || book.readUrl || "";
+        var orig = btn ? btn.innerHTML : "";
+        var setLabel = function(t){ if (btn) btn.innerHTML = t; };
+        var fail = function(){
+          if (btn) btn.innerHTML = orig;
+          alert("文件加载失败：网络没拉到这本书。刚上传的书等几分钟再试；老书多半是网络问题，换个网络重试，或点 EPUB 按钮下载到设备看。");
+        };
+        if (/^https?:\/\//i.test(path)){ window.open(path, "_blank") || (window.location = path); return; }
+        if (/\.b64$/.test(path) && book.partRaw && book.parts){
+          var baseR = path.replace(/\.b64$/, ""), nR = book.parts;
+          var bufs = new Array(nR), doneParts = 0, nx = 0;
+          setLabel("正在准备 0%");
+          var worker = function(){
+            if (nx >= nR) return Promise.resolve();
+            var i = nx++;
+            return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
+              setLabel("正在准备 " + Math.round((doneParts + (total ? got / total : 0)) / nR * 100) + "%");
+            }).then(function(x){
+              bufs[i] = x.buf; doneParts++;
+              setLabel("正在准备 " + Math.round(doneParts / nR * 100) + "%");
+              return worker();
+            });
+          };
+          Promise.all([worker(), worker()]).then(function(){
+            if (btn) btn.innerHTML = orig;
+            window.location = URL.createObjectURL(new Blob(bufs, { type: "application/epub+zip" }));
+          }, fail);
+          return;
+        }
+        if (/\.b64$/.test(path)){
+          /* 旧分片存的 EPUB：逐片拉 base64 拼回解码后打开文件本身 */
+          setLabel("正在准备…");
+          var base = path.replace(/\.b64$/, ""), t = "";
+          var step = function(i){
+            return window.__fetchBytes(base + "." + i + ".b64").then(function(x){
+              t += new TextDecoder().decode(x.buf).replace(/\s/g, "");
+              return step(i + 1);
+            }, function(){ return t; });
+          };
+          step(1).then(function(all){
+            if (!all) throw new Error("no shards");
+            var bin = atob(all), out = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            if (btn) btn.innerHTML = orig;
+            window.location = URL.createObjectURL(new Blob([out], { type: "application/epub+zip" }));
+          }).catch(fail);
+          return;
+        }
+        var abs = new URL(path, location.href).href;
+        if (!window.open(abs, "_blank")) window.location = abs;
+      }
 
       /* ---------- PDF 在线阅读：打开 PDF 本身（浏览器原生阅读，原来的形式） ----------
          直存书多路竞速探最快源后打开该地址；分片大书竞速拼好后打开。
@@ -1665,7 +1617,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224r" defer></script>
+<script src="upload.js?v=20261224s" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
