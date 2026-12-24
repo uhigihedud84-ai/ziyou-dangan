@@ -863,6 +863,21 @@
         goHome(function(){ setShelfOnly(true); window.scrollTo(0, 0); });
       });
 
+      /* 书目走 GitHub 接口即时更新，文件走 Pages 要等部署几分钟：
+         刚传完的书 Pages 上还没有分片（404），改走仓库直链拉，
+         直链传完立刻有。拉不到再隔几秒重试一次。 */
+      window.__fetchPart = function(path){
+        var raw = "https://raw.githubusercontent.com/uhigihedud84-ai/ziyou-dangan/main/" + path;
+        var once = function(){
+          return fetch(path).then(function(r){ return r.ok ? r : fetch(raw); })
+            .catch(function(){ return fetch(raw); });
+        };
+        return once().then(function(r){
+          if (r.ok) return r;
+          return new Promise(function(res){ setTimeout(res, 3000); }).then(once);
+        });
+      };
+
       /* ---------- EPUB 在线阅读（epub.js，点开才从 CDN 加载） ---------- */
       var erRendition = null, erBook = null, erFont = 100;
       function loadScript(src){
@@ -899,7 +914,7 @@
             var workerR = function(){
               if (nxR >= nR) return Promise.resolve();
               var i = nxR++;
-              return fetch(baseR + "." + (i + 1) + ".b64").then(function(r){
+              return window.__fetchPart(baseR + "." + (i + 1) + ".b64").then(function(r){
                 if (!r.ok) throw new Error(r.status);
                 return r.arrayBuffer();
               }).then(function(b){ bufsR[i] = b; return workerR(); });
@@ -925,7 +940,7 @@
               return fetch("data:application/epub+zip;base64," + all).then(function(r){ return r.arrayBuffer(); });
             });
           }
-          return fetch(path).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+          return window.__fetchPart(path).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
         }).then(function(buf){
           view.innerHTML = "";
           erBook = window.ePub(buf);
@@ -972,7 +987,7 @@
     </script>
   <script>
 document.addEventListener('click',async function(e){
- var a=e.target.closest('a[href$=".b64"]'); if(!a) return; e.preventDefault();
+ var a=e.target.closest('a[href$=".b64"],a[href^="pdf/up-"],a[href^="epub/up-"]'); if(!a) return; e.preventDefault();
  var orig=a.innerHTML; a.innerHTML='正在准备文件…'; var win=a.hasAttribute('download')?null:window.open('','_blank'); if(win)win.document.write('正在打开…');
  try{
   var href=a.getAttribute('href');
@@ -982,11 +997,19 @@ document.addEventListener('click',async function(e){
    /* 新分片：原始字节，3片并行拉回拼 Blob（旧分片是 base64 文本，走下面老路） */
    var n=parseInt(a.getAttribute('data-parts')||'0',10);
    var bufs=new Array(n); var nx=0;
-   async function worker(){ while(nx<n){ var i=nx++; var rr=await fetch(base+'.'+(i+1)+'.b64'); if(!rr.ok) throw new Error(rr.status); bufs[i]=await rr.arrayBuffer(); } }
+   async function worker(){ while(nx<n){ var i=nx++; var rr=await window.__fetchPart(base+'.'+(i+1)+'.b64'); if(!rr.ok) throw new Error(rr.status); bufs[i]=await rr.arrayBuffer(); } }
    await Promise.all([worker(),worker(),worker()]);
    var blob0=new Blob(bufs,{type:mime0}); var url0=URL.createObjectURL(blob0);
    if(a.hasAttribute('download')){var l0=document.createElement('a');l0.href=url0;l0.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l0);l0.click();l0.remove();}
    else if(win)win.location=url0; else window.location=url0;
+   a.innerHTML=orig; return;
+  }
+  if(!/\.b64$/.test(href)){
+   /* 没分片的小书：Pages 没部署完时改走仓库直链 */
+   var r0=await window.__fetchPart(href); if(!r0.ok) throw new Error(r0.status);
+   var blob1=await r0.blob(); var url1=URL.createObjectURL(blob1);
+   if(a.hasAttribute('download')){var l1=document.createElement('a');l1.href=url1;l1.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l1);l1.click();l1.remove();}
+   else if(win)win.location=url1; else window.location=url1;
    a.innerHTML=orig; return;
   }
   var t=''; var got=false;
@@ -996,11 +1019,11 @@ document.addEventListener('click',async function(e){
   var url=URL.createObjectURL(blob);
   if(a.hasAttribute('download')){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();}
   else if(win)win.location=url; else window.location=url;
- }catch(err){if(win)win.close();alert('文件加载失败，请重试');}
+ }catch(err){if(win)win.close();alert('文件加载失败，刚上传的书可能还在同步，稍等几分钟再试');}
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224i" defer></script>
+<script src="upload.js?v=20261224j" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
