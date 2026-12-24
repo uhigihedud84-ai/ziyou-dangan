@@ -250,6 +250,9 @@
         resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, data: data });
       };
       xhr.onerror = function () { resolve({ status: 0, ok: false, data: { message: "网络中断" } }); };
+      /* 大文件慢网也给足时间，但别无限挂着没提示 */
+      xhr.timeout = 600000;
+      xhr.ontimeout = function () { resolve({ status: 0, ok: false, data: { message: "上传超时，检查网络后重试" } }); };
       xhr.send(JSON.stringify(bodyObj));
     });
   }
@@ -328,6 +331,7 @@
             /* WebP 封面约为 JPEG 一半体积，books.json 更小、以后每次保存都更快 */
             var out = canvas.toDataURL("image/webp", 0.75);
             if (out.indexOf("data:image/webp") !== 0) out = canvas.toDataURL("image/jpeg", 0.72);
+            if (doc.destroy) doc.destroy();
             return { pages: pages, cover: out };
           });
         });
@@ -386,7 +390,8 @@
               }
             }
             if (!pick || !pick.href) throw new Error("no cover");
-            var href = decodeURIComponent(pick.href.split("#")[0]);
+            var href = pick.href.split("#")[0];
+            try { href = decodeURIComponent(href); } catch (e) { /* 编码不规范就用原样 */ }
             var path = href.charAt(0) === "/" ? href.slice(1) : base + href;
             /* 归一化 ../ */
             var parts = [];
@@ -406,30 +411,24 @@
       .catch(function () { return { pages: 0, cover: "" }; });
   }
 
-  /* ---------- 上传 ---------- */
-  $("upForm").addEventListener("submit", function (e) {
-    e.preventDefault();
-    var token = tokenInput.value.trim();
-    var file = $("upFile").files[0];
-    var title = $("upTitle").value.trim();
-    var author = $("upAuthor").value.trim();
-    var cat = $("upCat").value;
-    var desc = $("upDesc").value.trim();
-
-    if (!token) return setStatus("先填 GitHub 令牌（上面有生成步骤）。", "err");
-    if (!file) return setStatus("先选 PDF 或 EPUB 文件。", "err");
-    if (!title || !author) return setStatus("书名和作者都要填。", "err");
-    if (!$("upRights").checked) return setStatus("请先勾选确认：这本书是自编或公版、可以公开。", "err");
-    if (file.size > MAX_MB * 1024 * 1024) return setStatus("文件超过 " + MAX_MB + " MB，先压缩一下再传。", "err");
-    if (Z && Z.BOOKS.some(function (b) { return b.title === title; })) {
-      return setStatus("站里已经有《" + title + "》了，不用重复传。", "err");
-    }
-
-    submitBtn.disabled = true;
-    saveToken(token);
-    setStatus("正在检查文件…", "");
-
-    file.arrayBuffer().then(function (buf) {
+  /* ---------- 上传（一本的核心流程，单本和批量共用） ---------- */
+  var stampSeq = 0;
+  function makeStamp() {
+    /* 批量时多本同毫秒生成，带序号+随机防 id/文件名撞车 */
+    stampSeq++;
+    return Date.now().toString(36) + stampSeq.toString(36) +
+      Math.floor(Math.random() * 1296).toString(36);
+  }
+  function guessTitle(name) {
+    var t = String(name || "").replace(/\.(pdf|epub)$/i, "");
+    t = t.replace(/^[0-9０-９]+[\s._\-、．]*/, "");   /* 去掉 1hongloumeng 这类数字前缀 */
+    t = t.replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+    return t || String(name || "").replace(/\.(pdf|epub)$/i, "");
+  }
+  /* 传一本的文件+封面，返回书目条目（还没写进 books.json）。
+     onProgress(pct) 报文件上传百分比。失败抛 Error，消息可直接给用户看。 */
+  function uploadOneFile(token, file, title, author, cat, desc, onProgress) {
+    return file.arrayBuffer().then(function (buf) {
       var head = new Uint8Array(buf.slice(0, 5));
       var magic = String.fromCharCode.apply(null, head);
       var isEpub = /\.epub$/i.test(file.name) || file.type === "application/epub+zip";
@@ -440,84 +439,401 @@
       }
       var fmt = isEpub ? "epub" : "pdf";
       var fmtLabel = isEpub ? "EPUB" : "PDF";
-
-      /* 三件事并行：生成封面、上传文件、预拉书目（等下加书目直接用，省一次等待）。
-         以前是串行排队，大文件光等封面和书目就好几秒。 */
-      var stamp = Date.now().toString(36);
+      var stamp = makeStamp();
       var fname = "up-" + stamp + "." + fmt;
       var path = (isEpub ? "epub/" : "pdf/") + fname;
+      /* 生成封面和上传文件并行 */
       var coverP = isEpub ? epubCover(buf) : coverAndPages(buf);
-      var catalogueP = fetchBooks(token);
-      catalogueP.catch(function () {});
-      setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… 0%，别关页面", "");
       var uploadP = bufToB64Fast(buf).then(function (b64) {
         return ghUpload(token, path,
           { message: "上传《" + title + "》" + fmtLabel, content: b64, branch: BRANCH },
-          function (pct) {
-            setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… " + pct + "%，别关页面", "");
-          });
+          onProgress);
       });
       return Promise.all([coverP, uploadP]).then(function (both) {
         var cp = both[0], res = both[1];
         if (!res.ok) throw new Error(ghErr(res, "上传 " + fmtLabel));
-          var entry = {
-            id: "up-" + stamp,
-            title: title,
-            author: author,
-            cat: cat,
-            rights: cat === "self" ? "自编公开" : "公版",
-            rightsClass: cat === "self" ? "r-self" : "r-pub",
-            year: new Date().getFullYear() + "年",
-            lang: "中文",
-            format: fmt,
-            pages: isEpub ? "电子书" : (cp.pages ? cp.pages + "页" : "页数未知"),
-            size: fmtSize(file.size),
-            coverAlt: "《" + title + "》封面",
-            color: "#33546d",
-            desc: desc || ("《" + title + "》，" + author + "。" + (cat === "self" ? "编者自编并公开。" : "版权已过期的公版经典。")),
-            source: cat === "self" ? "编者自编作品，由编者上传并授权在自由档案公开" : "公版书籍，由上传者确认版权已过期",
-            readUrl: path,
-            pdf: path,
-            pdfName: title + "." + fmt,
-            sourceUrl: "https://uhigihedud84-ai.github.io/ziyou-dangan/",
-            sourceLabel: "自由档案",
-            keywords: title + " " + author
-          };
-          if (cp.cover) entry.coverImg = cp.cover;
-          setStatus(fmtLabel + " 传好了，正在把书加进书目…", "");
-          return addToCatalogue(token, entry, 0, catalogueP).then(function () { return entry; });
+        var entry = {
+          id: "up-" + stamp,
+          title: title,
+          author: author,
+          cat: cat,
+          rights: cat === "self" ? "自编公开" : "公版",
+          rightsClass: cat === "self" ? "r-self" : "r-pub",
+          year: new Date().getFullYear() + "年",
+          lang: "中文",
+          format: fmt,
+          pages: isEpub ? "电子书" : (cp.pages ? cp.pages + "页" : "页数未知"),
+          size: fmtSize(file.size),
+          coverAlt: "《" + title + "》封面",
+          color: "#33546d",
+          desc: desc || ("《" + title + "》，" + author + "。" + (cat === "self" ? "编者自编并公开。" : "版权已过期的公版经典。")),
+          source: cat === "self" ? "编者自编作品，由编者上传并授权在自由档案公开" : "公版书籍，由上传者确认版权已过期",
+          readUrl: path,
+          pdf: path,
+          pdfName: title + "." + fmt,
+          sourceUrl: "https://uhigihedud84-ai.github.io/ziyou-dangan/",
+          sourceLabel: "自由档案",
+          keywords: title + " " + author
+        };
+        if (cp.cover) entry.coverImg = cp.cover;
+        return entry;
       });
-    }).then(function (entry) {
-      markAdded(entry);
-      invalidateCatalogue();
-      if (Z) { Z.BOOKS.unshift(entry); Z.renderList(); }
-      setStatus("上传成功！《" + entry.title + "》已加进书目，刷新首页立刻就能看到。", "ok");
-      renderMyBooksLocal();
-      $("upForm").reset();
-      tokenInput.value = token;
-    }).catch(function (err) {
-      setStatus(err && err.message ? err.message : "上传失败，检查网络后重试。", "err");
-    }).then(function () { submitBtn.disabled = false; });
-  });
-
-  function addToCatalogue(token, entry, attempt, pre) {
-    return (pre || fetchBooks(token)).then(function (res) {
+    });
+  }
+  /* 把多条新书一次写进 books.json（批量只写一次，避免并发写冲突）。
+     写时发现服务器已有同名书就跳过那本，返回 {added:[], skipped:[]}。
+     sha 冲突（别人同时在改书目）自动重拉重试。 */
+  function addManyToCatalogue(token, entries, attempt) {
+    return fetchBooks(token).then(function (res) {
       var list = res.list, sha = res.sha;
-      if (!list.some(function (b) { return b.id === entry.id; })) list.push(entry);
+      var titles = {}, ids = {};
+      list.forEach(function (b) { if (b) { titles[b.title] = 1; ids[b.id] = 1; } });
+      if (Z) Z.BOOKS.forEach(function (b) { if (b && b.id && b.id.indexOf("up-") !== 0) titles[b.title] = 1; });
+      var added = [], skipped = [];
+      entries.forEach(function (entry) {
+        if (ids[entry.id]) { added.push(entry); return; }
+        if (titles[entry.title]) { skipped.push(entry); return; }
+        titles[entry.title] = 1;
+        list.push(entry);
+        added.push(entry);
+      });
+      if (!added.length || added.every(function (e) { return ids[e.id]; })) {
+        return { added: added, skipped: skipped };
+      }
+      var body = {
+        message: added.length === 1 ? "书目添加《" + added[0].title + "》"
+                                     : "批量添加 " + added.length + " 本书",
+        content: utf8ToB64(JSON.stringify(list)),
+        branch: BRANCH
+      };
+      if (sha) body.sha = sha;
+      return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
+        if (put.ok) { invalidateCatalogue(); return { added: added, skipped: skipped }; }
+        if ((put.status === 409 || put.status === 422) && attempt < 3) {
+          return new Promise(function (r) { setTimeout(r, 600 * (attempt + 1)); })
+            .then(function () { return addManyToCatalogue(token, entries, attempt + 1); });
+        }
+        throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，点重试即可）");
+      });
+    });
+  }
+  function addToCatalogue(token, entry, attempt, pre) {
+    /* 单本沿用预拉书目省等待；冲突时退回 addMany 的重拉重试 */
+    if (!pre) return addManyToCatalogue(token, [entry], attempt || 0);
+    return pre.then(function (res) {
+      var list = res.list, sha = res.sha;
+      if (list.some(function (b) { return b.id === entry.id; })) return;
+      if (list.some(function (b) { return b.title === entry.title; })) {
+        throw new Error("站里已经有《" + entry.title + "》了，不用重复传。");
+      }
+      list.push(entry);
       var body = {
         message: "书目添加《" + entry.title + "》",
-        /* 紧凑 JSON：不带缩进，书目文件更小、上传更快 */
         content: utf8ToB64(JSON.stringify(list)),
         branch: BRANCH
       };
       if (sha) body.sha = sha;
       return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
         if (put.ok) { invalidateCatalogue(); return; }
-        if ((put.status === 409 || put.status === 422) && attempt < 2) return addToCatalogue(token, entry, attempt + 1);
+        if (put.status === 409 || put.status === 422) return addManyToCatalogue(token, [entry], 0);
         throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，稍后再传一次即可）");
       });
     });
   }
+  function showAddedLocally(entries) {
+    entries.forEach(function (entry) { markAdded(entry); });
+    invalidateCatalogue();
+    if (Z) {
+      entries.slice().reverse().forEach(function (entry) {
+        if (!Z.BOOKS.some(function (b) { return b.id === entry.id; })) Z.BOOKS.unshift(entry);
+      });
+      Z.renderList();
+    }
+    renderMyBooksLocal();
+  }
+
+  /* ---------- 批量上传清单 ---------- */
+  var MAX_BATCH = 20;
+  var batchItems = [];   /* {file, titleEl, authorEl, stEl, barEl, retryBtn, state, entry, error} */
+  var batchRunning = false;
+  function setItemStatus(item, msg, cls, pct) {
+    item.stEl.textContent = msg;
+    item.stEl.className = "st" + (cls ? " " + cls : "");
+    if (typeof pct === "number") {
+      item.barEl.style.display = "block";
+      item.barEl.firstChild.style.width = pct + "%";
+    } else if (cls === "ok" || cls === "err") {
+      item.barEl.style.display = "none";
+    }
+  }
+  function buildBatchList(files) {
+    var box = $("upBatchBox"), listEl = $("upBatchList");
+    batchItems = [];
+    listEl.innerHTML = "";
+    var over = files.length > MAX_BATCH;
+    var shown = files.slice(0, MAX_BATCH);
+    shown.forEach(function (file) {
+      var wrap = document.createElement("div");
+      wrap.className = "up-batch-item" + (file.size > MAX_MB * 1024 * 1024 ? " over" : "");
+      var fn = document.createElement("p");
+      fn.className = "fn";
+      fn.textContent = file.name + " · " + fmtSize(file.size) +
+        (file.size > MAX_MB * 1024 * 1024 ? "（超过 " + MAX_MB + " MB，会跳过）" : "");
+      var row = document.createElement("div");
+      row.className = "row";
+      var titleEl = document.createElement("input");
+      titleEl.type = "text"; titleEl.maxLength = 60;
+      titleEl.value = guessTitle(file.name);
+      titleEl.placeholder = "书名";
+      var authorEl = document.createElement("input");
+      authorEl.type = "text"; authorEl.maxLength = 40;
+      authorEl.className = "author";
+      authorEl.placeholder = "作者（可不填）";
+      row.appendChild(titleEl); row.appendChild(authorEl);
+      var bar = document.createElement("div");
+      bar.className = "bar"; bar.innerHTML = "<i></i>";
+      var st = document.createElement("p");
+      st.className = "st"; st.textContent = "等待上传";
+      var retry = document.createElement("button");
+      retry.type = "button"; retry.className = "up-batch-retry";
+      retry.textContent = "重试这一本"; retry.hidden = true;
+      wrap.appendChild(fn); wrap.appendChild(row); wrap.appendChild(bar);
+      wrap.appendChild(st); wrap.appendChild(retry);
+      listEl.appendChild(wrap);
+      var item = { file: file, titleEl: titleEl, authorEl: authorEl, stEl: st,
+                   barEl: bar, retryBtn: retry, state: "wait", entry: null, error: "" };
+      retry.addEventListener("click", function () { retryBatchItem(item); });
+      batchItems.push(item);
+    });
+    box.hidden = false;
+    if (over) {
+      setStatus("一次最多传 " + MAX_BATCH + " 本，已先列出前 " + MAX_BATCH + " 本，剩下的下一批再传。", "err");
+    } else {
+      setStatus("已选 " + shown.length + " 本，检查书名后勾选确认，点批量上传。", "");
+    }
+  }
+  function syncUploadMode() {
+    var files = Array.prototype.slice.call($("upFile").files || []);
+    var batch = files.length > 1;
+    $("upTitleField").hidden = batch;
+    $("upAuthorField").hidden = batch;
+    $("upDescField").hidden = batch;
+    if (batch) {
+      buildBatchList(files);
+      submitBtn.textContent = "批量上传 " + Math.min(files.length, MAX_BATCH) + " 本";
+    } else {
+      $("upBatchBox").hidden = true;
+      batchItems = [];
+      submitBtn.textContent = "上传并加进书目";
+      if (files.length === 1 && !$("upTitle").value.trim()) {
+        $("upTitle").value = guessTitle(files[0].name);
+      }
+    }
+  }
+  $("upFile").addEventListener("change", syncUploadMode);
+
+  function runBatch(token, cat, items) {
+    /* 有限并行传文件（2 本同时），books.json 最后统一写一次，
+       避免多本同时写书目互相冲突。失败的单独标记，可重试。 */
+    var queue = items.slice();
+    var doneEntries = [];
+    function worker() {
+      var item = queue.shift();
+      if (!item) return Promise.resolve();
+      item.state = "uploading";
+      item.retryBtn.hidden = true;
+      setItemStatus(item, "正在上传… 0%", "", 0);
+      var title = item.titleEl.value.trim();
+      var author = item.authorEl.value.trim() || "佚名";
+      return uploadOneFile(token, item.file, title, author, cat, "", function (pct) {
+        setItemStatus(item, "正在上传… " + pct + "%", "", pct);
+      }).then(function (entry) {
+        item.entry = entry;
+        item.state = "file-done";
+        doneEntries.push(entry);
+        setItemStatus(item, "文件传好了，等着加进书目…", "", 100);
+      }).catch(function (err) {
+        item.state = "failed";
+        item.error = err && err.message ? err.message : "上传失败";
+        setItemStatus(item, "失败：" + item.error, "err");
+        item.retryBtn.hidden = false;
+      }).then(worker);
+    }
+    return Promise.all([worker(), worker()]).then(function () {
+      if (!doneEntries.length) return { added: [], skipped: [] };
+      items.forEach(function (item) {
+        if (item.state === "file-done") setItemStatus(item, "正在加进书目…", "");
+      });
+      return addManyToCatalogue(token, doneEntries, 0).then(function (res) {
+        var addedIds = {}, skippedIds = {};
+        res.added.forEach(function (e) { addedIds[e.id] = 1; });
+        res.skipped.forEach(function (e) { skippedIds[e.id] = 1; });
+        items.forEach(function (item) {
+          if (item.state !== "file-done" || !item.entry) return;
+          if (addedIds[item.entry.id]) {
+            item.state = "done";
+            setItemStatus(item, "上传成功 ✓", "ok");
+          } else if (skippedIds[item.entry.id]) {
+            item.state = "skipped";
+            setItemStatus(item, "站里已经有同名书，跳过", "err");
+          }
+        });
+        showAddedLocally(res.added);
+        return res;
+      }).catch(function (err) {
+        items.forEach(function (item) {
+          if (item.state === "file-done") {
+            item.state = "catalogue-failed";
+            item.error = err && err.message ? err.message : "加进书目失败";
+            setItemStatus(item, "文件已传，书目没加上：" + item.error, "err");
+            item.retryBtn.hidden = false;
+          }
+        });
+        throw err;
+      });
+    });
+  }
+  function retryBatchItem(item) {
+    var token = tokenInput.value.trim();
+    if (!token) { setStatus("先填 GitHub 令牌。", "err"); return; }
+    if (batchRunning) { setStatus("正在批量上传，等这一批传完再重试。", "err"); return; }
+    saveToken(token);
+    batchRunning = true;
+    submitBtn.disabled = true;
+    var cat = $("upCat").value;
+    var job;
+    if (item.state === "catalogue-failed" && item.entry) {
+      /* 文件已在仓库，只补写书目，不用重传文件 */
+      setItemStatus(item, "正在加进书目…", "");
+      item.retryBtn.hidden = true;
+      job = addManyToCatalogue(token, [item.entry], 0).then(function (res) {
+        if (res.added.length) {
+          item.state = "done";
+          setItemStatus(item, "上传成功 ✓", "ok");
+          showAddedLocally(res.added);
+        } else {
+          item.state = "skipped";
+          setItemStatus(item, "站里已经有同名书，跳过", "err");
+        }
+      }).catch(function (err) {
+        item.error = err && err.message ? err.message : "加进书目失败";
+        setItemStatus(item, "文件已传，书目没加上：" + item.error, "err");
+        item.retryBtn.hidden = false;
+      });
+    } else {
+      item.entry = null;
+      job = runBatch(token, cat, [item]).catch(function () {});
+    }
+    job.then(function () {
+      batchRunning = false;
+      submitBtn.disabled = false;
+    });
+  }
+  function submitBatch(token, cat) {
+    /* 先校验：超限/重名/没书名的标出来跳过，其余才传 */
+    var seen = {};
+    var todo = [], skippedCount = 0;
+    batchItems.forEach(function (item) {
+      if (item.state === "done") { skippedCount++; return; }
+      var title = item.titleEl.value.trim();
+      if (item.file.size > MAX_MB * 1024 * 1024) {
+        item.state = "skipped";
+        setItemStatus(item, "超过 " + MAX_MB + " MB，跳过（先压缩再传）", "err");
+        skippedCount++; return;
+      }
+      if (!title) {
+        item.state = "skipped";
+        setItemStatus(item, "没填书名，跳过", "err");
+        skippedCount++; return;
+      }
+      if (seen[title] || (Z && Z.BOOKS.some(function (b) { return b.title === title; }))) {
+        item.state = "skipped";
+        setItemStatus(item, "站里已经有同名书，跳过", "err");
+        skippedCount++; return;
+      }
+      seen[title] = 1;
+      item.state = "wait";
+      item.entry = null;
+      setItemStatus(item, "等待上传", "");
+      todo.push(item);
+    });
+    if (!todo.length) {
+      setStatus("没有能传的书（都超限、重名或没填书名），改好再点。", "err");
+      return Promise.resolve();
+    }
+    batchRunning = true;
+    submitBtn.disabled = true;
+    setStatus("正在批量上传 " + todo.length + " 本，别关页面…", "");
+    /* 先验令牌：令牌不对就整批停下说清楚，别一本本失败 */
+    return fetchBooks(token).then(function () {
+      return runBatch(token, cat, todo);
+    }).then(function (res) {
+      var ok = res ? res.added.length : 0;
+      var failed = batchItems.filter(function (i) {
+        return i.state === "failed" || i.state === "catalogue-failed";
+      }).length;
+      setStatus("批量上传完成：成功 " + ok + " 本" +
+        (skippedCount ? "，跳过 " + skippedCount + " 本" : "") +
+        (failed ? "，失败 " + failed + " 本（点每本下面的重试）" : "") +
+        "。刷新首页就能看到。", failed ? "err" : "ok");
+    }).catch(function (err) {
+      setStatus(err && err.message ? err.message : "批量上传失败，检查网络后重试。", "err");
+    }).then(function () {
+      batchRunning = false;
+      submitBtn.disabled = false;
+    });
+  }
+
+  /* ---------- 上传表单提交（单本走原流程，多本走批量） ---------- */
+  $("upForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var token = tokenInput.value.trim();
+    var files = Array.prototype.slice.call($("upFile").files || []);
+    var cat = $("upCat").value;
+
+    if (!token) return setStatus("先填 GitHub 令牌（上面有生成步骤）。", "err");
+    if (!files.length) return setStatus("先选 PDF 或 EPUB 文件。", "err");
+    if (!$("upRights").checked) return setStatus("请先勾选确认：这些书是自编或公版、可以公开。", "err");
+    if (batchRunning) return setStatus("正在上传，等传完再点。", "err");
+
+    if (files.length > 1) {
+      saveToken(token);
+      submitBatch(token, cat);
+      return;
+    }
+
+    var file = files[0];
+    var title = $("upTitle").value.trim();
+    var author = $("upAuthor").value.trim();
+    var desc = $("upDesc").value.trim();
+    if (!title || !author) return setStatus("书名和作者都要填。", "err");
+    if (file.size > MAX_MB * 1024 * 1024) return setStatus("文件超过 " + MAX_MB + " MB，先压缩一下再传。", "err");
+    if (Z && Z.BOOKS.some(function (b) { return b.title === title; })) {
+      return setStatus("站里已经有《" + title + "》了，不用重复传。", "err");
+    }
+
+    submitBtn.disabled = true;
+    saveToken(token);
+    setStatus("正在检查文件…", "");
+    var catalogueP = fetchBooks(token);
+    catalogueP.catch(function () {});
+    var fmtLabel = /\.epub$/i.test(file.name) ? "EPUB" : "PDF";
+    setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… 0%，别关页面", "");
+    uploadOneFile(token, file, title, author, cat, desc, function (pct) {
+      setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… " + pct + "%，别关页面", "");
+    }).then(function (entry) {
+      setStatus(fmtLabel + " 传好了，正在把书加进书目…", "");
+      return addToCatalogue(token, entry, 0, catalogueP).then(function () { return entry; });
+    }).then(function (entry) {
+      showAddedLocally([entry]);
+      setStatus("上传成功！《" + entry.title + "》已加进书目，刷新首页立刻就能看到。", "ok");
+      $("upForm").reset();
+      tokenInput.value = token;
+      syncUploadMode();
+    }).catch(function (err) {
+      setStatus(err && err.message ? err.message : "上传失败，检查网络后重试。", "err");
+    }).then(function () { submitBtn.disabled = false; });
+  });
 
   /* ---------- 删除我上传的书（只删 books.json 里的，内置书删不掉） ---------- */
   var myBooksEl = $("upMyBooks"), delStatusEl = $("delStatus");
@@ -641,7 +957,7 @@
         });
       });
     }).then(function (del) {
-      if (!del.ok) throw new Error(ghErr(del, "删除文件") + "（书目已删，网站上看不到了，文件还留在仓库里，再点一次删除可继续删文件）");
+      if (!del.ok) throw new Error(ghErr(del, "删除文件") + "（书目已删，网站上看不到了；文件还留在仓库里，不影响网站）");
       setDelStatus("已删除《" + entry.title + "》，刷新首页立刻就看不到了。", "ok");
       renderMyBooksLocal();
       if (!detailView.hidden && Z && Z.goHome) Z.goHome();

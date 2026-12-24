@@ -34,3 +34,18 @@
 .detail-manage .detail-del{margin:0}
 .detail-cover{border:1px solid var(--teal);background:none;color:var(--teal);border-radius:8px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer}
 .detail-cover:disabled{opacity:.5;cursor:default}
+
+/* 批量上传清单 */
+.up-batch-item{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin:0 0 9px;background:var(--bg)}
+.up-batch-item .fn{font-size:12.5px;color:var(--muted);word-break:break-all;margin:0 0 7px}
+.up-batch-item .row{display:flex;gap:8px}
+.up-batch-item input[type="text"]{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:14px;padding:9px 10px;outline:0}
+.up-batch-item input.author{flex:0 0 34%}
+.up-batch-item input:focus{border-color:var(--teal)}
+.up-batch-item .st{font-size:13px;margin:7px 0 0;color:var(--muted)}
+.up-batch-item .st.ok{color:#177245}
+.up-batch-item .st.err{color:#c62828}
+.up-batch-item .bar{height:6px;border-radius:3px;background:var(--line);margin:7px 0 0;overflow:hidden;display:none}
+.up-batch-item .bar i{display:block;height:100%;width:0;background:var(--teal);transition:width .2s}
+.up-batch-retry{margin:7px 0 0;border:1px solid var(--teal);background:none;color:var(--teal);border-radius:8px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;min-height:38px}
+.up-batch-item.over{border-color:#c62828}

@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261223e" />
+    <link rel="stylesheet" href="upload.css?v=20261224d" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -261,7 +261,7 @@
       <section id="uploadView" hidden>
         <div class="up-box">
           <h2>上传新书</h2>
-          <p class="up-sub">选 PDF 或 EPUB、填书名作者，上传后自动加进书目，刷新首页就能看到。只收自编和公版书。</p>
+          <p class="up-sub">选 PDF 或 EPUB（可以一次选好几本批量传）、填书名作者，上传后自动加进书目，刷新首页就能看到。只收自编和公版书。</p>
           <form id="upForm">
             <div class="up-field">
               <label for="upToken">GitHub 令牌</label>
@@ -270,30 +270,34 @@
               <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
             </div>
             <div class="up-field">
-              <label for="upFile">PDF / EPUB 文件（最大 20 MB）</label>
-              <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub" />
+              <label for="upFile">PDF / EPUB 文件（可多选，每本最大 20 MB，一次最多 20 本）</label>
+              <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub" multiple />
             </div>
-            <div class="up-field">
+            <div class="up-field" id="upBatchBox" hidden>
+              <label>批量上传清单（书名已按文件名填好，可以改；作者可不填）</label>
+              <div id="upBatchList"></div>
+            </div>
+            <div class="up-field" id="upTitleField">
               <label for="upTitle">书名</label>
               <input type="text" id="upTitle" maxlength="60" placeholder="例如：中国历届中央政治局常委人物图鉴" />
             </div>
-            <div class="up-field">
+            <div class="up-field" id="upAuthorField">
               <label for="upAuthor">作者</label>
               <input type="text" id="upAuthor" maxlength="40" placeholder="例如：吴柯 编" />
             </div>
             <div class="up-field">
               <label for="upCat">分类</label>
               <select id="upCat">
+                <option value="pub" selected>公版经典（版权已过期）</option>
                 <option value="self">本站自编（我自己编的）</option>
-                <option value="pub">公版经典（版权已过期）</option>
               </select>
             </div>
-            <div class="up-field">
+            <div class="up-field" id="upDescField">
               <label for="upDesc">介绍（可不填）</label>
               <textarea id="upDesc" rows="3" maxlength="500" placeholder="一两句话介绍这本书"></textarea>
             </div>
             <label class="up-check"><input type="checkbox" id="upRights" />
-              <span>我确认：这本书是我自编的，或版权已过期的公版书，可以公开给大家下载。</span></label>
+              <span>我确认：这些书是我自编的，或版权已过期的公版书，可以公开给大家下载。</span></label>
             <button type="submit" class="up-submit" id="upSubmit">上传并加进书目</button>
             <p class="up-status" id="upStatus" role="status"></p>
           </form>
@@ -748,14 +752,23 @@
       function loadScript(src){
         return new Promise(function(resolve, reject){
           var s = document.createElement("script");
-          s.src = src; s.onload = resolve; s.onerror = reject;
+          var done = false;
+          s.src = src;
+          s.onload = function(){ if (!done) { done = true; resolve(); } };
+          s.onerror = function(){ if (!done) { done = true; reject(new Error("load fail")); } };
           document.head.appendChild(s);
+          /* CDN 卡住时别让阅读器一直停在“正在打开” */
+          setTimeout(function(){ if (!done) { done = true; reject(new Error("load timeout")); } }, 15000);
         });
       }
       function openEpubReader(book, path){
         var box = document.getElementById("epubReader");
         var view = document.getElementById("erView");
         document.getElementById("erTitle").textContent = book.title;
+        /* 上一本没关干净就开新书时，先销毁旧阅读器，防翻页串书/内存泄漏 */
+        try { if (erRendition) erRendition.destroy(); } catch (e) {}
+        try { if (erBook) erBook.destroy(); } catch (e) {}
+        erRendition = null; erBook = null;
         box.hidden = false;
         view.innerHTML = '<p class="er-msg">正在打开 EPUB…</p>';
         var libs = window.ePub ? Promise.resolve()
@@ -815,7 +828,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224c" defer></script>
+<script src="upload.js?v=20261224d" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
