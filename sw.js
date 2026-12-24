@@ -1,5 +1,5 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v13";
+var CACHE = "ziyou-dangan-v14";
 var SHELL = [
   "./",
   "./index.html",

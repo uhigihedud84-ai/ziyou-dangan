@@ -7,13 +7,14 @@
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="manifest.webmanifest" />
     <meta name="theme-color" content="#23236b" />
+    <script>try{var __t=localStorage.getItem("ziyou_theme_v1");if(__t&&["light","dark","aurora1","aurora2","aurora3"].indexOf(__t)>=0)document.documentElement.setAttribute("data-theme",__t);}catch(e){}</script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224h" />
+    <link rel="stylesheet" href="upload.css?v=20261224m" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -43,10 +44,60 @@
           --shadow:none; --cover-shadow:0 2px 8px rgba(0,0,0,.5);
         }
       }
+
+      /* 主题颜色：标准白/标准黑/极光3种（太阳按钮切换，localStorage 记住） */
+      :root{--err:#c62828;--ok:#177245;--bg-grad:none}
+      html[data-theme="light"]{
+        --bg:#f4f9fb; --surface:#ffffff; --ink:#263238; --muted:#64757d; --line:#d7e3e8;
+        --teal:#2f9ec4; --teal-dark:#1c7396; --btn:#2b96bd; --btn-hover:#2383a6;
+        --banner:#23236b; --banner-ink:#ffffff; --chip-bg:#eef5f8;
+        --badge-bg:#e3f0fb; --badge-ink:#1565c0; --badge2-bg:#fdeee8; --badge2-ink:#b3401e;
+        --badge3-bg:#e6f4ec; --badge3-ink:#177245;
+        --shadow:0 1px 4px rgba(38,70,83,.12); --cover-shadow:0 2px 8px rgba(38,70,83,.22);
+        --err:#c62828; --ok:#177245; --bg-grad:none; color-scheme:light;
+      }
+      html[data-theme="dark"]{
+        --bg:#0e1519; --surface:#16212a; --ink:#e3edf2; --muted:#9db2bc; --line:#2b3d47;
+        --teal:#57b8dc; --teal-dark:#6fc3e2; --btn:#1f7ea3; --btn-hover:#2b96bd;
+        --banner:#1b1b4d; --banner-ink:#e8e9ff; --chip-bg:#1b2a33;
+        --badge-bg:#16304d; --badge-ink:#9dbdf2; --badge2-bg:#3a2019; --badge2-ink:#f0a58c;
+        --badge3-bg:#14301f; --badge3-ink:#8fd3a8;
+        --shadow:none; --cover-shadow:0 2px 8px rgba(0,0,0,.5);
+        --err:#ff9a8a; --ok:#8fd3a8; --bg-grad:none; color-scheme:dark;
+      }
+      html[data-theme^="aurora"]{
+        --surface:rgba(18,24,38,.78); --ink:#eef3f8; --muted:#b9c6d4; --line:rgba(255,255,255,.22);
+        --teal:#6fd3f2; --teal-dark:#8fdcf5; --btn:#1f7ea3; --btn-hover:#2b96bd;
+        --banner:rgba(20,22,60,.72); --banner-ink:#ffffff; --chip-bg:rgba(255,255,255,.12);
+        --badge-bg:rgba(40,90,160,.55); --badge-ink:#c4dcff; --badge2-bg:rgba(150,60,40,.5); --badge2-ink:#ffc9b0;
+        --badge3-bg:rgba(30,110,70,.5); --badge3-ink:#a9e8c2;
+        --shadow:0 1px 6px rgba(0,0,0,.35); --cover-shadow:0 3px 12px rgba(0,0,0,.55);
+        --err:#ffb0a0; --ok:#a9e8c2; color-scheme:dark;
+      }
+      html[data-theme="aurora1"]{--bg:#241a2e;--bg-grad:linear-gradient(160deg,#3a1c2e 0%,#5c2430 30%,#27304f 65%,#12283d 100%)}
+      html[data-theme="aurora2"]{--bg:#181430;--bg-grad:linear-gradient(160deg,#101d42 0%,#2a1a5e 40%,#571f4d 75%,#2c1230 100%)}
+      html[data-theme="aurora3"]{--bg:#0d2030;--bg-grad:linear-gradient(160deg,#0a2e3a 0%,#123a5e 40%,#2a2160 75%,#3a1660 100%)}
+      .theme-btn{flex:none;width:38px;height:38px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);cursor:pointer;border-radius:50%;padding:0;margin-left:2px}
+      .theme-btn:hover{background:var(--chip-bg);color:var(--teal-dark)}
+      .theme-mask{position:fixed;inset:0;background:rgba(10,18,26,.45);z-index:80;opacity:0;pointer-events:none;transition:opacity .22s ease}
+      .theme-mask.open{opacity:1;pointer-events:auto}
+      .theme-sheet{position:fixed;left:50%;bottom:0;transform:translate(-50%,105%);width:min(560px,100vw);z-index:81;background:var(--surface);color:var(--ink);border-radius:18px 18px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.35);padding:18px 20px calc(20px + env(safe-area-inset-bottom));transition:transform .26s ease;backdrop-filter:blur(14px)}
+      .theme-sheet.open{transform:translate(-50%,0)}
+      .theme-sheet h3{margin:4px 0 14px;font-size:15px;font-weight:600;text-align:center;color:var(--ink)}
+      .theme-row{display:flex;justify-content:center;gap:34px;margin:0 0 6px}
+      .theme-opt{background:none;border:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:7px;color:var(--muted);font-size:12px;padding:2px}
+      .theme-dot{width:62px;height:62px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:700;text-shadow:0 1px 4px rgba(0,0,0,.45)}
+      .theme-opt[aria-pressed="true"]{color:var(--ink);font-weight:600}
+      .theme-opt[aria-pressed="true"] .theme-dot{border-color:var(--teal);box-shadow:0 0 0 3px var(--surface),0 0 0 5.5px var(--teal)}
+      .dot-light{background:#ffffff}.dot-dark{background:#14181c}
+      .dot-a1{background:radial-gradient(circle at 30% 30%,#e07840,#8c3049 55%,#1d3a5f)}
+      .dot-a2{background:radial-gradient(circle at 30% 30%,#2a6fd4,#4a2a8c 55%,#8c2450)}
+      .dot-a3{background:radial-gradient(circle at 30% 30%,#1fa8a0,#2456a8 55%,#6a2a9c)}
+      @media (prefers-reduced-motion: reduce){ .theme-sheet,.theme-mask{transition:none} }
       *{box-sizing:border-box}
       [hidden]{display:none !important}
       html{-webkit-text-size-adjust:100%}
-      body{margin:0;background:var(--bg);color:var(--ink);
+      body{margin:0;background:var(--bg);background-image:var(--bg-grad);background-attachment:fixed;color:var(--ink);
         font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
         line-height:1.55}
       a{color:var(--teal-dark)}
@@ -133,7 +184,7 @@
       .big-btn.shelf[aria-pressed="true"]{background:var(--chip-bg);border-color:var(--teal-dark);color:var(--teal-dark);font-weight:600}
       .big-btn.send{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
       .dl-row{display:flex;position:relative}
-      #epubReader{position:fixed;inset:0;z-index:60;background:#fffdf8;display:flex;flex-direction:column}
+      #epubReader{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}
       #epubReader[hidden]{display:none}
       .er-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
       .er-bar .er-title{flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -235,6 +286,9 @@
     <header class="site">
       <div class="site-in">
         <button class="logo" id="logoBtn" type="button">自由<em>档案</em></button>
+        <button type="button" class="theme-btn" id="themeBtn" aria-label="换主题颜色" aria-expanded="false">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7"/></svg>
+        </button>
         <div class="spacer"></div>
         <nav>
           <button type="button" id="navHome" aria-pressed="true">首页</button>
@@ -278,6 +332,21 @@
         <span class="grow">装到桌面</span>
       </button>
     </aside>
+
+    <div class="theme-mask" id="themeMask"></div>
+    <div class="theme-sheet" id="themeSheet" role="dialog" aria-label="主题颜色" aria-hidden="true">
+      <h3>标准模式</h3>
+      <div class="theme-row">
+        <button type="button" class="theme-opt" data-theme-opt="light" aria-pressed="false"><span class="theme-dot dot-light"></span>白</button>
+        <button type="button" class="theme-opt" data-theme-opt="dark" aria-pressed="false"><span class="theme-dot dot-dark"></span>黑</button>
+      </div>
+      <h3>极光模式</h3>
+      <div class="theme-row">
+        <button type="button" class="theme-opt" data-theme-opt="aurora1" aria-pressed="false"><span class="theme-dot dot-a1"></span>橙红蓝</button>
+        <button type="button" class="theme-opt" data-theme-opt="aurora2" aria-pressed="false"><span class="theme-dot dot-a2"></span>蓝紫红</button>
+        <button type="button" class="theme-opt" data-theme-opt="aurora3" aria-pressed="false"><span class="theme-dot dot-a3"></span>青蓝紫</button>
+      </div>
+    </div>
 
     <main class="wrap">
       <section id="homeView">
@@ -643,6 +712,7 @@
          阅读器→详情→首页，首页再返回才退出。以前只 replaceState 改 hash，
          历史里只有一条记录，详情页按返回就直接退出到桌面。 */
       var navDepth = 0, navView = "home", navBookId = null;
+      var themeOpen = false;
       var homeScrollY = 0, pendingHomeAction = null;
       function navPush(view, id, hash){
         navDepth++;
@@ -692,6 +762,12 @@
       }
       window.addEventListener("popstate", function(e){
         var st = e.state;
+        /* 主题面板开着按返回：只关面板，不退页面 */
+        if (themeOpen){
+          themeOpen = false; paintTheme();
+          if (st && st.ziyouNav){ navDepth = st.depth || 0; navView = st.view; navBookId = st.id || null; }
+          return;
+        }
         /* 菜单开着按返回：只关菜单，不退页面 */
         if (menuOpen){
           menuOpen = false; paintDrawer();
@@ -1083,6 +1159,51 @@
       });
 
 
+
+      /* ---------- 主题颜色：标准白/黑 + 极光3种 ---------- */
+      var themeBtn = document.getElementById("themeBtn");
+      var themeMask = document.getElementById("themeMask");
+      var themeSheet = document.getElementById("themeSheet");
+      function currentTheme(){
+        var t = document.documentElement.getAttribute("data-theme");
+        if (t) return t;
+        return (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+      }
+      function paintTheme(){
+        themeMask.classList.toggle("open", themeOpen);
+        themeSheet.classList.toggle("open", themeOpen);
+        themeSheet.setAttribute("aria-hidden", themeOpen ? "false" : "true");
+        themeBtn.setAttribute("aria-expanded", themeOpen ? "true" : "false");
+        var cur = currentTheme();
+        Array.prototype.forEach.call(themeSheet.querySelectorAll("[data-theme-opt]"), function(b){
+          var on = b.getAttribute("data-theme-opt") === cur;
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+          b.querySelector(".theme-dot").textContent = on ? "✓" : "";
+        });
+      }
+      function openTheme(){
+        if (themeOpen) return;
+        themeOpen = true; paintTheme();
+        try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, theme: 1 }, "", location.pathname + location.search + location.hash); } catch (e) {}
+      }
+      function closeTheme(){
+        if (!themeOpen) return;
+        themeOpen = false; paintTheme();
+        history.back();
+      }
+      themeBtn.addEventListener("click", openTheme);
+      themeMask.addEventListener("click", closeTheme);
+      document.addEventListener("keydown", function(e){ if (e.key === "Escape" && themeOpen) closeTheme(); });
+      Array.prototype.forEach.call(themeSheet.querySelectorAll("[data-theme-opt]"), function(b){
+        b.addEventListener("click", function(){
+          var t = b.getAttribute("data-theme-opt");
+          document.documentElement.setAttribute("data-theme", t);
+          try { localStorage.setItem("ziyou_theme_v1", t); } catch (e) {}
+          paintTheme();
+        });
+      });
+      paintTheme();
+
       /* ---------- 侧边菜单 / 我的图书馆 / 下载历史 / 随机一本 / 类别 ---------- */
       var menuOpen = false, menuPopAction = null;
       var drawerEl = document.getElementById("drawer");
@@ -1324,7 +1445,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224l" defer></script>
+<script src="upload.js?v=20261224m" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
