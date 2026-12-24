@@ -74,16 +74,31 @@
     if (o.deleted.indexOf(id) < 0) o.deleted.push(id);
     writePending(o);
   }
+  /* 书目带 ETag 条件请求：没变化时 GitHub 回 304、不传那 1MB+ 正文，
+     切回页面/反复打开上传页几乎零流量。注意不能带随机参数，否则 ETag 失效。 */
+  var catCache = { etag: "", list: null };
   function fetchCatalogue() {
-    var api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/books.json?ref=" + BRANCH + "&t=" + Date.now();
-    return fetch(api, { cache: "no-store", headers: { "Accept": "application/vnd.github.raw+json" } })
-      .then(function (r) { if (!r.ok) throw new Error("api " + r.status); return r.json(); })
+    var api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/books.json?ref=" + BRANCH;
+    var headers = { "Accept": "application/vnd.github.raw+json" };
+    if (catCache.etag && catCache.list) headers["If-None-Match"] = catCache.etag;
+    return fetch(api, { cache: "no-store", headers: headers })
+      .then(function (r) {
+        if (r.status === 304 && catCache.list) return catCache.list;
+        if (!r.ok) throw new Error("api " + r.status);
+        var et = r.headers.get("ETag");
+        return r.json().then(function (list) {
+          if (Array.isArray(list)) { catCache.list = list; catCache.etag = et || ""; }
+          return list;
+        });
+      })
       .catch(function () {
+        if (catCache.list) return catCache.list;
         return fetch("books.json?t=" + Date.now(), { cache: "no-store" })
           .then(function (r) { if (!r.ok) throw new Error("books " + r.status); return r.json(); });
       })
       .then(function (list) { return Array.isArray(list) ? list : []; });
   }
+  function invalidateCatalogue() { catCache.etag = ""; }
   /* 服务器书目 + 本机待同步记录 合并，并清理已同步的记录 */
   function mergePending(serverList) {
     var o = readPending(), serverIds = {};
@@ -109,8 +124,12 @@
   }
 
   /* ---------- 合并 books.json 里的上传书目 ---------- */
-  function loadExtraBooks() {
+  var lastLoadAt = 0;
+  function loadExtraBooks(force) {
     if (!Z) return;
+    /* 切标签/回页面别每次都拉书目：45 秒内只拉一次（ETag 命中时本来也便宜） */
+    if (!force && Date.now() - lastLoadAt < 45000) return;
+    lastLoadAt = Date.now();
     fetchCatalogue()
       .then(function (serverList) {
         var extra = mergePending(serverList);
@@ -202,6 +221,38 @@
       });
     });
   }
+  /* 大文件上传走 XHR：能报真实进度；base64 用 FileReader 原生转，
+     比 JS 逐段拼字符串快得多（20MB 文件尤其明显）。 */
+  function bufToB64Fast(buf) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result).split(",")[1] || ""); };
+      fr.onerror = function () { resolve(bufToB64(buf)); };
+      fr.readAsDataURL(new Blob([buf]));
+    });
+  }
+  function ghUpload(token, path, bodyObj, onProgress) {
+    return new Promise(function (resolve) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("PUT", "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/" + path);
+      xhr.setRequestHeader("Authorization", "Bearer " + token);
+      xhr.setRequestHeader("Accept", "application/vnd.github+json");
+      xhr.setRequestHeader("X-GitHub-Api-Version", "2022-11-28");
+      xhr.setRequestHeader("Content-Type", "application/json");
+      if (xhr.upload && onProgress) {
+        xhr.upload.onprogress = function (ev) {
+          if (ev.lengthComputable) onProgress(Math.round(ev.loaded / ev.total * 100));
+        };
+      }
+      xhr.onload = function () {
+        var data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch (e) {}
+        resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, data: data });
+      };
+      xhr.onerror = function () { resolve({ status: 0, ok: false, data: { message: "网络中断" } }); };
+      xhr.send(JSON.stringify(bodyObj));
+    });
+  }
   function ghErr(res, what) {
     if (res.status === 401) return "令牌不对或已过期，重新生成一个再试。";
     if (res.status === 403 || res.status === 404) return what + "失败：令牌没授权到 ziyou-dangan 仓库，或没给 Contents 读写权限。按上面步骤检查。";
@@ -269,12 +320,15 @@
         var pages = doc.numPages;
         return doc.getPage(1).then(function (page) {
           var vp = page.getViewport({ scale: 1 });
-          var scale = 300 / vp.width;
+          var scale = 320 / vp.width;
           var view = page.getViewport({ scale: scale });
           var canvas = document.createElement("canvas");
           canvas.width = Math.round(view.width); canvas.height = Math.round(view.height);
           return page.render({ canvasContext: canvas.getContext("2d"), viewport: view }).promise.then(function () {
-            return { pages: pages, cover: canvas.toDataURL("image/jpeg", 0.7) };
+            /* WebP 封面约为 JPEG 一半体积，books.json 更小、以后每次保存都更快 */
+            var out = canvas.toDataURL("image/webp", 0.75);
+            if (out.indexOf("data:image/webp") !== 0) out = canvas.toDataURL("image/jpeg", 0.72);
+            return { pages: pages, cover: out };
           });
         });
       });
@@ -387,17 +441,25 @@
       var fmt = isEpub ? "epub" : "pdf";
       var fmtLabel = isEpub ? "EPUB" : "PDF";
 
-      setStatus("正在生成封面…", "");
-      return (isEpub ? epubCover(buf) : coverAndPages(buf)).then(function (cp) {
-        var stamp = Date.now().toString(36);
-        var fname = "up-" + stamp + "." + fmt;
-        var path = (isEpub ? "epub/" : "pdf/") + fname;
-        setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "），别关页面…", "");
-        return gh(token, path, {
-          method: "PUT",
-          body: { message: "上传《" + title + "》" + fmtLabel, content: bufToB64(buf), branch: BRANCH }
-        }).then(function (res) {
-          if (!res.ok) throw new Error(ghErr(res, "上传 " + fmtLabel));
+      /* 三件事并行：生成封面、上传文件、预拉书目（等下加书目直接用，省一次等待）。
+         以前是串行排队，大文件光等封面和书目就好几秒。 */
+      var stamp = Date.now().toString(36);
+      var fname = "up-" + stamp + "." + fmt;
+      var path = (isEpub ? "epub/" : "pdf/") + fname;
+      var coverP = isEpub ? epubCover(buf) : coverAndPages(buf);
+      var catalogueP = fetchBooks(token);
+      catalogueP.catch(function () {});
+      setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… 0%，别关页面", "");
+      var uploadP = bufToB64Fast(buf).then(function (b64) {
+        return ghUpload(token, path,
+          { message: "上传《" + title + "》" + fmtLabel, content: b64, branch: BRANCH },
+          function (pct) {
+            setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… " + pct + "%，别关页面", "");
+          });
+      });
+      return Promise.all([coverP, uploadP]).then(function (both) {
+        var cp = both[0], res = both[1];
+        if (!res.ok) throw new Error(ghErr(res, "上传 " + fmtLabel));
           var entry = {
             id: "up-" + stamp,
             title: title,
@@ -423,14 +485,14 @@
           };
           if (cp.cover) entry.coverImg = cp.cover;
           setStatus(fmtLabel + " 传好了，正在把书加进书目…", "");
-          return addToCatalogue(token, entry, 0).then(function () { return entry; });
-        });
+          return addToCatalogue(token, entry, 0, catalogueP).then(function () { return entry; });
       });
     }).then(function (entry) {
       markAdded(entry);
+      invalidateCatalogue();
       if (Z) { Z.BOOKS.unshift(entry); Z.renderList(); }
       setStatus("上传成功！《" + entry.title + "》已加进书目，刷新首页立刻就能看到。", "ok");
-      refreshMyBooks();
+      renderMyBooksLocal();
       $("upForm").reset();
       tokenInput.value = token;
     }).catch(function (err) {
@@ -438,18 +500,19 @@
     }).then(function () { submitBtn.disabled = false; });
   });
 
-  function addToCatalogue(token, entry, attempt) {
-    return fetchBooks(token).then(function (res) {
+  function addToCatalogue(token, entry, attempt, pre) {
+    return (pre || fetchBooks(token)).then(function (res) {
       var list = res.list, sha = res.sha;
       if (!list.some(function (b) { return b.id === entry.id; })) list.push(entry);
       var body = {
         message: "书目添加《" + entry.title + "》",
-        content: utf8ToB64(JSON.stringify(list, null, 2)),
+        /* 紧凑 JSON：不带缩进，书目文件更小、上传更快 */
+        content: utf8ToB64(JSON.stringify(list)),
         branch: BRANCH
       };
       if (sha) body.sha = sha;
       return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
-        if (put.ok) return;
+        if (put.ok) { invalidateCatalogue(); return; }
         if ((put.status === 409 || put.status === 422) && attempt < 2) return addToCatalogue(token, entry, attempt + 1);
         throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，稍后再传一次即可）");
       });
@@ -497,6 +560,16 @@
       .then(function (list) { renderMyBooks(mergePending(list)); })
       .catch(function () { renderMyBooks(mergePending([])); });
   }
+  /* 上传/删除/换封面后本地就有最新状态，直接渲染，不再整表重拉书目 */
+  function renderMyBooksLocal() {
+    if (Z && Z.BOOKS) renderMyBooks(Z.BOOKS.filter(isUploaded));
+    else refreshMyBooks();
+  }
+  function unmarkDeleted(id) {
+    var o = readPending();
+    o.deleted = o.deleted.filter(function (x) { return x !== id; });
+    writePending(o);
+  }
   refreshMyBooks();
   $("navUpload").addEventListener("click", refreshMyBooks);
 
@@ -510,16 +583,31 @@
     saveToken(token);
     setDelStatus("正在删除《" + title + "》…", "");
     if (delStatusEl) delStatusEl.scrollIntoView({ block: "nearest" });
-    var entry = null;
+    var entry = null, catalogueDone = false, hiddenAt = -1;
     function hideLocally() {
-      /* 书目一删就先在本机标记删除并从页面移除：哪怕后面删 PDF 失败，
-         本机待同步记录也不会再把这本书显示回来。 */
+      /* 乐观移除：点完确认立刻从页面消失，后台慢慢删；书目删除失败再回滚。
+         本机待同步记录保证刷新也不会把这本书显示回来。 */
       markDeleted(id);
       if (Z) {
-        for (var i = Z.BOOKS.length - 1; i >= 0; i--) if (Z.BOOKS[i].id === id) Z.BOOKS.splice(i, 1);
+        for (var i = Z.BOOKS.length - 1; i >= 0; i--) {
+          if (Z.BOOKS[i].id === id) { hiddenAt = i; Z.BOOKS.splice(i, 1); }
+        }
         Z.renderList();
       }
+      renderMyBooksLocal();
     }
+    function rollback() {
+      unmarkDeleted(id);
+      if (Z && book && !Z.BOOKS.some(function (b) { return b.id === id; })) {
+        Z.BOOKS.splice(hiddenAt >= 0 ? Math.min(hiddenAt, Z.BOOKS.length) : 0, 0, book);
+        Z.renderList();
+      }
+      renderMyBooksLocal();
+    }
+    /* 文件 sha 与书目删除并行预取，省一趟串行等待 */
+    var fileMetaP = (book && isUploaded(book)) ? gh(token, book.pdf) : null;
+    if (fileMetaP) fileMetaP.catch(function () {});
+    if (book && isUploaded(book)) hideLocally();
     function removeFromCatalogue(attempt) {
       return fetchBooks(token).then(function (res) {
         var list = res.list;
@@ -527,24 +615,24 @@
         if (!entry) {
           /* 半删状态：上次书目已删、文件没删掉，页面靠本机记录还显示着。
              用页面上的条目继续把文件删掉，不再报“不在书目里”。 */
-          if (book && isUploaded(book)) { entry = book; hideLocally(); return { ok: true, already: true }; }
+          if (book && isUploaded(book)) { entry = book; catalogueDone = true; return { ok: true, already: true }; }
           throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
         }
         if (!isUploaded(entry)) throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
         var rest = list.filter(function (b) { return b.id !== id; });
         return gh(token, "books.json", {
           method: "PUT",
-          body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest, null, 2)), sha: res.sha, branch: BRANCH }
+          body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest)), sha: res.sha, branch: BRANCH }
         }).then(function (put) {
-          if (put.ok) { hideLocally(); return put; }
+          if (put.ok) { catalogueDone = true; invalidateCatalogue(); return put; }
           if ((put.status === 409 || put.status === 422) && attempt < 2) return removeFromCatalogue(attempt + 1);
           throw new Error(ghErr(put, "删除书目"));
         });
       });
     }
     removeFromCatalogue(0).then(function () {
-      /* 书目已删（页面上已消失），再删文件 */
-      return gh(token, entry.pdf).then(function (res) {
+      /* 书目已删（页面上已消失），再删文件（sha 已并行预取） */
+      return (fileMetaP || gh(token, entry.pdf)).then(function (res) {
         if (res.status === 404) return { ok: true, gone: true };
         if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找文件"));
         return gh(token, entry.pdf, {
@@ -555,12 +643,13 @@
     }).then(function (del) {
       if (!del.ok) throw new Error(ghErr(del, "删除文件") + "（书目已删，网站上看不到了，文件还留在仓库里，再点一次删除可继续删文件）");
       setDelStatus("已删除《" + entry.title + "》，刷新首页立刻就看不到了。", "ok");
-      refreshMyBooks();
+      renderMyBooksLocal();
       if (!detailView.hidden && Z && Z.goHome) Z.goHome();
     }).catch(function (err) {
+      /* 书目还没删掉就失败：把乐观移除的书放回来；书目已删只剩文件失败则保持隐藏 */
+      if (!catalogueDone) rollback();
       setDelStatus(err && err.message ? err.message : "删除失败，检查网络后重试。", "err");
       if (delStatusEl) delStatusEl.scrollIntoView({ block: "nearest" });
-      refreshMyBooks();
       if (btn) btn.disabled = false;
     });
   }
@@ -630,7 +719,7 @@
         method: "PUT",
         body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list)), sha: res.sha, branch: BRANCH }
       }).then(function (put) {
-        if (put.ok) return entry;
+        if (put.ok) { invalidateCatalogue(); return entry; }
         if ((put.status === 409 || put.status === 422) && attempt < 2) return saveCover(token, id, dataUrl, attempt + 1);
         throw new Error(ghErr(put, "保存封面"));
       });
@@ -664,9 +753,10 @@
       setDelStatus("新封面已显示，正在保存…", "");
       return saveCover(token, id, dataUrl, 0, catalogue).then(function (entry) { return entry; });
     }).then(function (entry) {
-      /* 保存成功后强制重拉最新书目核对，确认服务器上已是新封面再报成功 */
-      loadExtraBooks();
-      refreshMyBooks();
+      /* PUT 成功即服务器已保存（带 sha 校验）；本地已乐观显示新封面，
+         不再整表重拉书目核对（那是以前换封面慢的主因之一）。
+         pending 记录保留到下次拉书目时自动清理，防 Pages 缓存把旧封面带回来。 */
+      renderMyBooksLocal();
       if (!detailView.hidden && location.hash && Z) Z.openBook(decodeURIComponent(location.hash.slice(1)));
       setDelStatus("封面换好了！《" + entry.title + "》首页立刻就是新封面。", "ok");
     }).catch(function (err) {
