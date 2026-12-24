@@ -14,6 +14,8 @@
 
   /* ---------- 视图切换 ---------- */
   function showUpload() {
+    /* 视图切换和返回历史由 index.html 统一管（返回键回首页） */
+    if (Z && Z.showUploadView) { Z.showUploadView(); return; }
     homeView.hidden = true; detailView.hidden = true; uploadView.hidden = false;
     $("navUpload").setAttribute("aria-pressed", "true");
     $("navHome").setAttribute("aria-pressed", "false");

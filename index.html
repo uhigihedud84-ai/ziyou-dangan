@@ -550,12 +550,87 @@
         document.getElementById("navShelf").setAttribute("aria-pressed", on ? "true" : "false");
         renderList();
       }
-      function goHome(){
+      /* ---------- 返回导航：视图切换纳入 history ----------
+         首页→详情→阅读器每步 pushState，手机返回键逐级退回：
+         阅读器→详情→首页，首页再返回才退出。以前只 replaceState 改 hash，
+         历史里只有一条记录，详情页按返回就直接退出到桌面。 */
+      var navDepth = 0, navView = "home", navBookId = null;
+      var homeScrollY = 0, pendingHomeAction = null;
+      function navPush(view, id, hash){
+        navDepth++;
+        navView = view; navBookId = id || null;
+        try { history.pushState({ ziyouNav: 1, view: view, id: id || null, depth: navDepth }, "", hash); } catch (e) {}
+      }
+      function renderHomeView(){
+        var er = document.getElementById("epubReader");
+        if (er && !er.hidden) closeEpubReader();
         detailView.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
         homeView.hidden = false;
-        try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+        var nu = document.getElementById("navUpload"); if (nu) nu.setAttribute("aria-pressed", "false");
+        window.scrollTo(0, homeScrollY);
       }
+      function goHome(action){
+        if (navView === "home"){
+          renderHomeView();
+          if (action) action();
+          return;
+        }
+        if (navDepth > 0){
+          pendingHomeAction = action || null;
+          history.go(-navDepth);
+          return;
+        }
+        navView = "home"; navBookId = null;
+        try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
+        renderHomeView();
+        if (action) action();
+      }
+      function showUploadView(){
+        if (navView === "upload") return;
+        if (navView === "home") homeScrollY = window.scrollY || 0;
+        var er = document.getElementById("epubReader");
+        if (er && !er.hidden) closeEpubReader();
+        homeView.hidden = true; detailView.hidden = true;
+        var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
+        document.getElementById("navUpload").setAttribute("aria-pressed", "true");
+        document.getElementById("navHome").setAttribute("aria-pressed", "false");
+        window.scrollTo(0, 0);
+        navPush("upload", null, "#upload");
+      }
+      window.addEventListener("popstate", function(e){
+        var st = e.state;
+        if (!st || !st.ziyouNav){
+          navDepth = 0; navView = "home"; navBookId = null;
+          renderHomeView();
+          return;
+        }
+        navDepth = st.depth || 0;
+        if (st.view === "home"){
+          navView = "home"; navBookId = null;
+          renderHomeView();
+          if (pendingHomeAction){ var a = pendingHomeAction; pendingHomeAction = null; a(); }
+        } else if (st.view === "detail"){
+          var er = document.getElementById("epubReader");
+          if (er && !er.hidden) closeEpubReader();
+          openBook(st.id, { fromHistory: true });
+        } else if (st.view === "reader"){
+          var bk = byId(st.id);
+          if (!bk) return;
+          if (navBookId !== st.id || detailView.hidden) openBook(st.id, { fromHistory: true });
+          navView = "reader"; navBookId = st.id;
+          openEpubReader(bk, bk.pdf, true);
+        } else if (st.view === "upload"){
+          navView = "upload"; navBookId = null;
+          var er2 = document.getElementById("epubReader");
+          if (er2 && !er2.hidden) closeEpubReader();
+          homeView.hidden = true; detailView.hidden = true;
+          var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
+          document.getElementById("navUpload").setAttribute("aria-pressed", "true");
+          document.getElementById("navHome").setAttribute("aria-pressed", "false");
+          window.scrollTo(0, 0);
+        }
+      });
       function resetAll(){
         qInput.value = "";
         state.q = "";
@@ -573,9 +648,12 @@
         file: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h8L19 7.5v14H6z"/><path d="M13.5 2.5v5.5H19"/></svg>'
       };
 
-      function openBook(id){
+      function openBook(id, opts){
+        opts = opts || {};
         var book = byId(id);
         if (!book) return;
+        var prevView = navView, prevId = navBookId;
+        if (!opts.fromHistory && prevView === "home") homeScrollY = window.scrollY || 0;
         var inShelf = !!shelf[book.id];
         var mailBody = "《" + book.title + "》\n作者：" + book.author + "\n来源（" + book.sourceLabel + "）：" + book.sourceUrl + "\n在自由档案可下载 " + (book.format === "epub" ? "EPUB" : "PDF") + "（" + book.pages + "，" + book.size + "）。";
         var mailHref = "mailto:?subject=" + encodeURIComponent("分享一本书：《" + book.title + "》") + "&body=" + encodeURIComponent(mailBody);
@@ -653,22 +731,38 @@
             : '');
 
         homeView.hidden = true;
+        var uvv = document.getElementById("uploadView"); if (uvv) uvv.hidden = true;
         detailView.hidden = false;
-        window.scrollTo(0, 0);
-        try { history.replaceState(null, "", "#" + book.id); } catch (e) {}
+        if (prevView !== "reader" || prevId !== book.id) window.scrollTo(0, 0);
+        if (opts.fromHistory){
+          navView = "detail"; navBookId = book.id;
+        } else if (prevView === "reader" && prevId === book.id){
+          /* 阅读中书目刷新重渲染详情（在阅读器下面），不加历史记录 */
+        } else if (prevView === "detail" && prevId === book.id){
+          /* 同一本书重渲染（换封面/书目刷新），不加历史记录 */
+          try { history.replaceState({ ziyouNav: 1, view: "detail", id: book.id, depth: navDepth }, "", "#" + book.id); } catch (e) {}
+        } else {
+          navPush("detail", book.id, "#" + book.id);
+        }
 
-        document.getElementById("backBtn").addEventListener("click", goHome);
-        document.getElementById("crumbHome").addEventListener("click", function(){ goHome(); resetAll(); });
+        document.getElementById("backBtn").addEventListener("click", function(){ goHome(); });
+        document.getElementById("crumbHome").addEventListener("click", function(){ goHome(function(){ resetAll(); window.scrollTo(0, 0); }); });
         document.getElementById("crumbCat").addEventListener("click", function(){
-          goHome(); setShelfOnly(false); setCat(book.cat);
-          var cats = document.getElementById("cats");
-          cats.hidden = false;
-          document.getElementById("optsToggle").setAttribute("aria-expanded", "true");
+          goHome(function(){
+            setShelfOnly(false); setCat(book.cat);
+            var cats = document.getElementById("cats");
+            cats.hidden = false;
+            document.getElementById("optsToggle").setAttribute("aria-expanded", "true");
+            window.scrollTo(0, 0);
+          });
         });
         document.getElementById("authorLink").addEventListener("click", function(){
-          goHome(); setShelfOnly(false); setCat("all");
           var name = book.author.split("（")[0].replace(/ 编选$/, "").replace(/ 编$/, "");
-          qInput.value = name; state.q = name; renderList();
+          goHome(function(){
+            setShelfOnly(false); setCat("all");
+            qInput.value = name; state.q = name; renderList();
+            window.scrollTo(0, 0);
+          });
         });
         document.getElementById("shelfBtn").addEventListener("click", function(){
           shelf[book.id] = !shelf[book.id];
@@ -760,13 +854,13 @@
         document.getElementById("banner").hidden = true;
       });
       document.getElementById("logoBtn").addEventListener("click", function(){
-        goHome(); resetAll(); window.scrollTo(0, 0);
+        goHome(function(){ resetAll(); window.scrollTo(0, 0); });
       });
       document.getElementById("navHome").addEventListener("click", function(){
-        goHome(); setShelfOnly(false); window.scrollTo(0, 0);
+        goHome(function(){ setShelfOnly(false); window.scrollTo(0, 0); });
       });
       document.getElementById("navShelf").addEventListener("click", function(){
-        goHome(); setShelfOnly(true); window.scrollTo(0, 0);
+        goHome(function(){ setShelfOnly(true); window.scrollTo(0, 0); });
       });
 
       /* ---------- EPUB 在线阅读（epub.js，点开才从 CDN 加载） ---------- */
@@ -783,7 +877,8 @@
           setTimeout(function(){ if (!done) { done = true; reject(new Error("load timeout")); } }, 15000);
         });
       }
-      function openEpubReader(book, path){
+      function openEpubReader(book, path, fromHistory){
+        if (!fromHistory && navView !== "reader") navPush("reader", book.id, "#" + book.id);
         var box = document.getElementById("epubReader");
         var view = document.getElementById("erView");
         document.getElementById("erTitle").textContent = book.title;
@@ -848,7 +943,10 @@
         erRendition = null; erBook = null;
         document.getElementById("erView").innerHTML = "";
       }
-      document.getElementById("erClose").addEventListener("click", closeEpubReader);
+      document.getElementById("erClose").addEventListener("click", function(){
+        if (navView === "reader" && navDepth > 0) history.back();
+        else closeEpubReader();
+      });
       document.getElementById("erPrev").addEventListener("click", function(){ if (erRendition) erRendition.prev(); });
       document.getElementById("erNext").addEventListener("click", function(){ if (erRendition) erRendition.next(); });
       document.getElementById("erBigger").addEventListener("click", function(){
@@ -858,11 +956,18 @@
         erFont = Math.max(70, erFont - 10); if (erRendition) erRendition.themes.fontSize(erFont + "%");
       });
 
-      window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome };
+      window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome, showUploadView: showUploadView };
       renderList();
       syncShelfBadge();
-      if (location.hash && location.hash.length > 1){
-        openBook(location.hash.slice(1));
+      /* 直接打开详情链接：先垫一条首页记录再进详情，返回回首页不退出。
+         上传的书可能还没合并进 BOOKS，openBook 找不到先停首页，
+         upload.js 拉到书目后会按 hash 再 openBook（同 id 不重复加记录）。 */
+      var initId = location.hash && location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : "";
+      try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
+      if (initId && initId !== "upload"){
+        navDepth = 1; navView = "detail"; navBookId = initId;
+        try { history.pushState({ ziyouNav: 1, view: "detail", id: initId, depth: 1 }, "", "#" + initId); } catch (e) {}
+        openBook(initId, { fromHistory: true });
       }
     </script>
   <script>
@@ -895,7 +1000,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224h" defer></script>
+<script src="upload.js?v=20261224i" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
