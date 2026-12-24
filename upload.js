@@ -45,11 +45,17 @@
     } catch (e) { return { added: [], deleted: [], covers: {} }; }
   }
   function writePending(o) {
+    var covers = o.covers || {};
     try {
-      var covers = o.covers || {};
       if (!o.added.length && !o.deleted.length && !Object.keys(covers).length) localStorage.removeItem(PENDING_KEY);
       else localStorage.setItem(PENDING_KEY, JSON.stringify({ added: o.added, deleted: o.deleted, covers: covers, ts: Date.now() }));
-    } catch (e) {}
+    } catch (e) {
+      /* localStorage 满了（书目缓存+待同步条目都带封面）时，至少把换封面/删除记录保住，
+         否则刷新后旧封面会盖回来、删掉的书会复活 */
+      try {
+        localStorage.setItem(PENDING_KEY, JSON.stringify({ added: [], deleted: o.deleted, covers: covers, ts: Date.now() }));
+      } catch (e2) {}
+    }
   }
   function markAdded(entry) {
     var o = readPending();
@@ -112,10 +118,24 @@
         });
       })
       .catch(function () {
-        if (catCache.list) return catCache.list;
-        return fetch("books.json?t=" + Date.now(), { cache: "no-store" })
-          .then(function (r) { if (!r.ok) throw new Error("books " + r.status); return r.json(); })
-          .then(function (list) { if (Array.isArray(list)) writeBooksCache(list, ""); return list; });
+        /* API 拉不到（未登录每小时 60 次限额很容易撞满）时不能直接拿本地旧书目顶上，
+           那样刚换的封面/刚传的书刷新就变回旧的。先走仓库直链（不限额、提交完即有），
+           再退本站文件，最后才用本地缓存。 */
+        var raw = "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH + "/books.json?t=" + Date.now();
+        return fetch(raw, { cache: "no-store" })
+          .then(function (r) { if (!r.ok) throw new Error("raw " + r.status); return r.json(); })
+          .catch(function () {
+            return fetch("books.json?t=" + Date.now(), { cache: "no-store" })
+              .then(function (r) { if (!r.ok) throw new Error("books " + r.status); return r.json(); });
+          })
+          .then(function (list) {
+            if (Array.isArray(list)) { catCache.list = list; catCache.etag = ""; writeBooksCache(list, ""); }
+            return list;
+          })
+          .catch(function () {
+            if (catCache.list) return catCache.list;
+            throw new Error("catalogue unavailable");
+          });
       })
       .then(function (list) { return Array.isArray(list) ? list : []; });
   }
@@ -1338,7 +1358,16 @@
         method: "PUT",
         body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list)), sha: res.sha, branch: BRANCH }
       }).then(function (put) {
-        if (put.ok) { invalidateCatalogue(); return entry; }
+        if (put.ok) {
+          invalidateCatalogue();
+          /* 保存成功立刻把本地书目缓存里的封面也更新掉：刷新时先渲染的是缓存，
+             缓存里还是旧封面的话，新封面会被旧缓存盖回去（一刷新就没了） */
+          if (catCache.list) {
+            catCache.list.forEach(function (b) { if (b && b.id === id) b.coverImg = dataUrl; });
+            writeBooksCache(catCache.list, "");
+          }
+          return entry;
+        }
         if ((put.status === 409 || put.status === 422) && attempt < 2) return saveCover(token, id, dataUrl, attempt + 1);
         throw new Error(ghErr(put, "保存封面"));
       });
