@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="preconnect" href="https://cdn.statically.io" />
+    <link rel="dns-prefetch" href="https://gcore.jsdelivr.net" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="manifest.webmanifest" />
@@ -14,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224s" />
+    <link rel="stylesheet" href="upload.css?v=20261224t" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -623,9 +625,11 @@
         shelfCountEl.hidden = n === 0;
       }
 
-      function coverHTML(book){
+      function coverHTML(book, idx){
         if (book.coverImg){
-          return '<div class="cover"><img loading="lazy" decoding="async" src="' + esc(book.coverImg) + '" alt="' + esc(book.coverAlt || book.title) + '"></div>';
+          /* 首屏封面立即解码，其余懒加载，刷新不卡在整页封面解码上 */
+          var eager = idx != null && idx < 12;
+          return '<div class="cover"><img loading="' + (eager ? "eager" : "lazy") + '" decoding="async"' + (eager ? ' fetchpriority="high"' : '') + ' src="' + esc(book.coverImg) + '" alt="' + esc(book.coverAlt || book.title) + '"></div>';
         }
         var shortAuthor = book.author.split("（")[0].replace(/ 编选$/, "");
         var subMatch = book.title.match(/（(.*?)）/);
@@ -668,9 +672,9 @@
         return '<div class="cover" aria-hidden="true">' + svg + '</div>';
       }
 
-      function cardHTML(book){
+      function cardHTML(book, idx){
         return '<button type="button" class="card" data-id="' + esc(book.id) + '" aria-label="' + esc(book.title) + '，' + esc(book.author) + '">' +
-          coverHTML(book) + '</button>';
+          coverHTML(book, idx) + '</button>';
       }
 
       function matches(book){
@@ -691,8 +695,27 @@
         emptyText.textContent = state.shelfOnly
           ? "书架还是空的。点开一本书，点「加入书架」就能放进来。"
           : "没有找到这本书。换个书名或作者试试。";
-        gridEl.innerHTML = found.map(cardHTML).join("");
+        /* 先渲染首屏 30 本秒显，其余空闲时分批补上，刷新不白屏等整页 */
+        var token = (renderList._token = (renderList._token || 0) + 1);
+        var first = found.slice(0, 30);
+        gridEl.innerHTML = first.map(function(b, i){ return cardHTML(b, i); }).join("");
         bindCards(gridEl);
+        var rest = found.slice(30), pos = 0;
+        var appendChunk = function(){
+          if (token !== renderList._token || pos >= rest.length) return;
+          var chunk = rest.slice(pos, pos + 30);
+          var tmp = document.createElement("div");
+          tmp.innerHTML = chunk.map(function(b, i){ return cardHTML(b, 30 + pos + i); }).join("");
+          bindCards(tmp);
+          while (tmp.firstChild) gridEl.appendChild(tmp.firstChild);
+          pos += chunk.length;
+          if (pos < rest.length) schedule();
+        };
+        var schedule = function(){
+          if (window.requestIdleCallback) requestIdleCallback(appendChunk, { timeout: 800 });
+          else setTimeout(appendChunk, 50);
+        };
+        if (rest.length) schedule();
       }
       function bindCards(root){
         var nodes = root.querySelectorAll(".card");
@@ -1617,7 +1640,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224s" defer></script>
+<script src="upload.js?v=20261224t" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

@@ -1,13 +1,13 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v20";
+var CACHE = "ziyou-dangan-v21";
 var SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-maskable.svg",
-  "./upload.css?v=20261224s",
-  "./upload.js?v=20261224s"
+  "./upload.css?v=20261224t",
+  "./upload.js?v=20261224t"
 ];
 
 self.addEventListener("install", function (e) {
@@ -49,7 +49,7 @@ self.addEventListener("fetch", function (e) {
      书目由页面自己后台拉最新。代码同理，超时退缓存。 */
   if (req.mode === "navigate" || url.pathname.endsWith(".js") || url.pathname.endsWith(".css")) {
     e.respondWith(
-      withTimeout(req.mode === "navigate" ? 4000 : 6000).then(function (res) {
+      withTimeout(req.mode === "navigate" ? 3000 : 6000).then(function (res) {
         if (res.ok) {
           var copy = res.clone();
           caches.open(CACHE).then(function (c) {
