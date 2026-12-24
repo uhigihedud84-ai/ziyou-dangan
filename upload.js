@@ -281,6 +281,77 @@
     }).catch(function () { return { pages: 0, cover: "" }; });
   }
 
+  /* ---------- EPUB 封面：解 zip 找 cover 图，找不到就用默认文字封面 ---------- */
+  function loadJsZip() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+      s.onload = function () { window.JSZip ? resolve(window.JSZip) : reject(new Error("no jszip")); };
+      s.onerror = reject;
+      document.head.appendChild(s);
+      setTimeout(function () { reject(new Error("timeout")); }, 9000);
+    });
+  }
+  function epubCover(buf) {
+    return loadJsZip().then(function (JSZip) {
+      return JSZip.loadAsync(buf.slice(0)).then(function (zip) {
+        function textOf(path) {
+          var f = zip.file(path);
+          return f ? f.async("string") : Promise.reject(new Error("missing " + path));
+        }
+        return textOf("META-INF/container.xml").then(function (xml) {
+          var m = xml.match(/full-path="([^"]+)"/);
+          if (!m) throw new Error("no opf");
+          var opfPath = m[1];
+          var base = opfPath.indexOf("/") >= 0 ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
+          return textOf(opfPath).then(function (opf) {
+            var doc = new DOMParser().parseFromString(opf, "application/xml");
+            var items = {};
+            Array.prototype.forEach.call(doc.getElementsByTagName("item"), function (it) {
+              items[it.getAttribute("id")] = {
+                href: it.getAttribute("href") || "",
+                type: it.getAttribute("media-type") || "",
+                props: it.getAttribute("properties") || ""
+              };
+            });
+            var coverId = null;
+            Array.prototype.forEach.call(doc.getElementsByTagName("meta"), function (mt) {
+              if ((mt.getAttribute("name") || "").toLowerCase() === "cover") coverId = mt.getAttribute("content");
+            });
+            var pick = null;
+            if (coverId && items[coverId]) pick = items[coverId];
+            if (!pick) {
+              for (var id in items) {
+                if (items[id].props.indexOf("cover-image") >= 0) { pick = items[id]; break; }
+              }
+            }
+            if (!pick) {
+              for (var id2 in items) {
+                if (/cover/i.test(id2 + " " + items[id2].href) && items[id2].type.indexOf("image/") === 0) { pick = items[id2]; break; }
+              }
+            }
+            if (!pick || !pick.href) throw new Error("no cover");
+            var href = decodeURIComponent(pick.href.split("#")[0]);
+            var path = href.charAt(0) === "/" ? href.slice(1) : base + href;
+            /* 归一化 ../ */
+            var parts = [];
+            path.split("/").forEach(function (seg) {
+              if (seg === "..") parts.pop();
+              else if (seg && seg !== ".") parts.push(seg);
+            });
+            var f = zip.file(parts.join("/")) || zip.file(href);
+            if (!f) throw new Error("cover file missing");
+            return f.async("blob");
+          });
+        });
+      });
+    }).then(function (blob) {
+      return compressImage(new File([blob], "cover", { type: blob.type || "image/jpeg" }));
+    }).then(function (dataUrl) { return { pages: 0, cover: dataUrl }; })
+      .catch(function () { return { pages: 0, cover: "" }; });
+  }
+
   /* ---------- 上传 ---------- */
   $("upForm").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -292,7 +363,7 @@
     var desc = $("upDesc").value.trim();
 
     if (!token) return setStatus("先填 GitHub 令牌（上面有生成步骤）。", "err");
-    if (!file) return setStatus("先选 PDF 文件。", "err");
+    if (!file) return setStatus("先选 PDF 或 EPUB 文件。", "err");
     if (!title || !author) return setStatus("书名和作者都要填。", "err");
     if (!$("upRights").checked) return setStatus("请先勾选确认：这本书是自编或公版、可以公开。", "err");
     if (file.size > MAX_MB * 1024 * 1024) return setStatus("文件超过 " + MAX_MB + " MB，先压缩一下再传。", "err");
@@ -302,24 +373,31 @@
 
     submitBtn.disabled = true;
     saveToken(token);
-    setStatus("正在检查 PDF…", "");
+    setStatus("正在检查文件…", "");
 
     file.arrayBuffer().then(function (buf) {
       var head = new Uint8Array(buf.slice(0, 5));
       var magic = String.fromCharCode.apply(null, head);
-      if (magic.indexOf("%PDF") !== 0) throw new Error("这个文件不是 PDF，换一个。");
+      var isEpub = /\.epub$/i.test(file.name) || file.type === "application/epub+zip";
+      if (isEpub) {
+        if (magic.indexOf("PK") !== 0) throw new Error("这个 EPUB 文件读不了，换一个。");
+      } else if (magic.indexOf("%PDF") !== 0) {
+        throw new Error("只收 PDF 或 EPUB 文件，换一个。");
+      }
+      var fmt = isEpub ? "epub" : "pdf";
+      var fmtLabel = isEpub ? "EPUB" : "PDF";
 
       setStatus("正在生成封面…", "");
-      return coverAndPages(buf).then(function (cp) {
+      return (isEpub ? epubCover(buf) : coverAndPages(buf)).then(function (cp) {
         var stamp = Date.now().toString(36);
-        var fname = "up-" + stamp + ".pdf";
-        var path = "pdf/" + fname;
-        setStatus("正在上传 PDF 到仓库（" + fmtSize(file.size) + "），别关页面…", "");
+        var fname = "up-" + stamp + "." + fmt;
+        var path = (isEpub ? "epub/" : "pdf/") + fname;
+        setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "），别关页面…", "");
         return gh(token, path, {
           method: "PUT",
-          body: { message: "上传《" + title + "》PDF", content: bufToB64(buf), branch: BRANCH }
+          body: { message: "上传《" + title + "》" + fmtLabel, content: bufToB64(buf), branch: BRANCH }
         }).then(function (res) {
-          if (!res.ok) throw new Error(ghErr(res, "上传 PDF"));
+          if (!res.ok) throw new Error(ghErr(res, "上传 " + fmtLabel));
           var entry = {
             id: "up-" + stamp,
             title: title,
@@ -329,7 +407,8 @@
             rightsClass: cat === "self" ? "r-self" : "r-pub",
             year: new Date().getFullYear() + "年",
             lang: "中文",
-            pages: cp.pages ? cp.pages + "页" : "页数未知",
+            format: fmt,
+            pages: isEpub ? "电子书" : (cp.pages ? cp.pages + "页" : "页数未知"),
             size: fmtSize(file.size),
             coverAlt: "《" + title + "》封面",
             color: "#33546d",
@@ -337,13 +416,13 @@
             source: cat === "self" ? "编者自编作品，由编者上传并授权在自由档案公开" : "公版书籍，由上传者确认版权已过期",
             readUrl: path,
             pdf: path,
-            pdfName: title + ".pdf",
+            pdfName: title + "." + fmt,
             sourceUrl: "https://uhigihedud84-ai.github.io/ziyou-dangan/",
             sourceLabel: "自由档案",
             keywords: title + " " + author
           };
           if (cp.cover) entry.coverImg = cp.cover;
-          setStatus("PDF 传好了，正在把书加进书目…", "");
+          setStatus(fmtLabel + " 传好了，正在把书加进书目…", "");
           return addToCatalogue(token, entry, 0).then(function () { return entry; });
         });
       });
@@ -372,7 +451,7 @@
       return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
         if (put.ok) return;
         if ((put.status === 409 || put.status === 422) && attempt < 2) return addToCatalogue(token, entry, attempt + 1);
-        throw new Error(ghErr(put, "更新书目") + "（PDF 已传到仓库，书目没加上，稍后再传一次即可）");
+        throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，稍后再传一次即可）");
       });
     });
   }
@@ -389,7 +468,7 @@
   }
   function isUploaded(b) {
     return b && typeof b.id === "string" && b.id.indexOf("up-") === 0 &&
-      typeof b.pdf === "string" && /^pdf\/up-[a-z0-9]+\.pdf$/.test(b.pdf);
+      typeof b.pdf === "string" && /^(pdf|epub)\/up-[a-z0-9]+\.(pdf|epub)$/.test(b.pdf);
   }
   function renderMyBooks(list) {
     if (!myBooksEl) return;
@@ -426,7 +505,7 @@
     if (!token) { setDelStatus("先在上面填 GitHub 令牌（已保存的话会自动填好），再删。", "err"); showUpload(); tokenInput.scrollIntoView(); return; }
     var book = Z ? Z.BOOKS.filter(function (b) { return b.id === id; })[0] : null;
     var title = book ? book.title : id;
-    if (!window.confirm("确定删除《" + title + "》吗？\n书目和 PDF 文件都会删掉，删了恢复不了。")) return;
+    if (!window.confirm("确定删除《" + title + "》吗？\n书目和文件都会删掉，删了恢复不了。")) return;
     if (btn) btn.disabled = true;
     saveToken(token);
     setDelStatus("正在删除《" + title + "》…", "");
@@ -446,8 +525,8 @@
         var list = res.list;
         entry = list.filter(function (b) { return b.id === id; })[0] || null;
         if (!entry) {
-          /* 半删状态：上次书目已删、PDF 没删掉，页面靠本机记录还显示着。
-             用页面上的条目继续把 PDF 删掉，不再报“不在书目里”。 */
+          /* 半删状态：上次书目已删、文件没删掉，页面靠本机记录还显示着。
+             用页面上的条目继续把文件删掉，不再报“不在书目里”。 */
           if (book && isUploaded(book)) { entry = book; hideLocally(); return { ok: true, already: true }; }
           throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
         }
@@ -464,17 +543,17 @@
       });
     }
     removeFromCatalogue(0).then(function () {
-      /* 书目已删（页面上已消失），再删 PDF 文件 */
+      /* 书目已删（页面上已消失），再删文件 */
       return gh(token, entry.pdf).then(function (res) {
         if (res.status === 404) return { ok: true, gone: true };
-        if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找 PDF"));
+        if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找文件"));
         return gh(token, entry.pdf, {
           method: "DELETE",
-          body: { message: "删除《" + entry.title + "》PDF", sha: res.data.sha, branch: BRANCH }
+          body: { message: "删除《" + entry.title + "》文件", sha: res.data.sha, branch: BRANCH }
         });
       });
     }).then(function (del) {
-      if (!del.ok) throw new Error(ghErr(del, "删除 PDF") + "（书目已删，网站上看不到了，PDF 文件还留在仓库里，再点一次删除可继续删文件）");
+      if (!del.ok) throw new Error(ghErr(del, "删除文件") + "（书目已删，网站上看不到了，文件还留在仓库里，再点一次删除可继续删文件）");
       setDelStatus("已删除《" + entry.title + "》，刷新首页立刻就看不到了。", "ok");
       refreshMyBooks();
       if (!detailView.hidden && Z && Z.goHome) Z.goHome();

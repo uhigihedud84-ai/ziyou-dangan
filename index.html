@@ -133,6 +133,15 @@
       .big-btn.shelf[aria-pressed="true"]{background:var(--chip-bg);border-color:var(--teal-dark);color:var(--teal-dark);font-weight:600}
       .big-btn.send{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
       .dl-row{display:flex;position:relative}
+      #epubReader{position:fixed;inset:0;z-index:60;background:#fffdf8;display:flex;flex-direction:column}
+      #epubReader[hidden]{display:none}
+      .er-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
+      .er-bar .er-title{flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .er-bar button{min-height:40px;min-width:44px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:15px;cursor:pointer;padding:6px 10px}
+      #erView{flex:1;min-height:0}
+      .er-foot{display:flex;gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
+      .er-foot button{flex:1;min-height:48px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:16px;cursor:pointer}
+      .er-msg{padding:24px;text-align:center;color:var(--muted)}
       .dl-row .dl-main{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:7px 0 0 7px;font-size:15.5px;text-decoration:none;padding:10px 10px;text-align:center}
       .dl-row .dl-main:hover{background:var(--chip-bg)}
       .dl-row .dl-menu-btn{flex:none;width:50px;background:var(--surface);border:1px solid var(--line);border-left:0;border-radius:0 8px 8px 0;color:var(--muted);font-size:19px;cursor:pointer}
@@ -252,7 +261,7 @@
       <section id="uploadView" hidden>
         <div class="up-box">
           <h2>上传新书</h2>
-          <p class="up-sub">选 PDF、填书名作者，上传后自动加进书目，刷新首页就能看到。只收自编和公版书。</p>
+          <p class="up-sub">选 PDF 或 EPUB、填书名作者，上传后自动加进书目，刷新首页就能看到。只收自编和公版书。</p>
           <form id="upForm">
             <div class="up-field">
               <label for="upToken">GitHub 令牌</label>
@@ -261,8 +270,8 @@
               <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
             </div>
             <div class="up-field">
-              <label for="upFile">PDF 文件（最大 20 MB）</label>
-              <input type="file" id="upFile" accept="application/pdf,.pdf" />
+              <label for="upFile">PDF / EPUB 文件（最大 20 MB）</label>
+              <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub" />
             </div>
             <div class="up-field">
               <label for="upTitle">书名</label>
@@ -297,6 +306,20 @@
         </div>
       </section>
 
+
+      <div id="epubReader" hidden role="dialog" aria-label="EPUB 阅读">
+        <div class="er-bar">
+          <button type="button" id="erClose">‹ 返回</button>
+          <span class="er-title" id="erTitle"></span>
+          <button type="button" id="erSmaller" aria-label="字号减小">A-</button>
+          <button type="button" id="erBigger" aria-label="字号加大">A+</button>
+        </div>
+        <div id="erView"><p class="er-msg" id="erMsg">正在打开…</p></div>
+        <div class="er-foot">
+          <button type="button" id="erPrev">上一页</button>
+          <button type="button" id="erNext">下一页</button>
+        </div>
+      </div>
 
       <footer>
         <h2>关于自由档案</h2>
@@ -528,9 +551,12 @@
         var book = byId(id);
         if (!book) return;
         var inShelf = !!shelf[book.id];
-        var mailBody = "《" + book.title + "》\n作者：" + book.author + "\n来源（" + book.sourceLabel + "）：" + book.sourceUrl + "\n在自由档案可下载 PDF（" + book.pages + "，" + book.size + "）。";
+        var mailBody = "《" + book.title + "》\n作者：" + book.author + "\n来源（" + book.sourceLabel + "）：" + book.sourceUrl + "\n在自由档案可下载 " + (book.format === "epub" ? "EPUB" : "PDF") + "（" + book.pages + "，" + book.size + "）。";
         var mailHref = "mailto:?subject=" + encodeURIComponent("分享一本书：《" + book.title + "》") + "&body=" + encodeURIComponent(mailBody);
         var related = BOOKS.filter(function(b){ return b.cat === book.cat && b.id !== book.id; }).slice(0, 4);
+        /* 一本书一种格式：下载按钮就在原 PDF 按钮的位置，EPUB 书显示 EPUB、PDF 书显示 PDF */
+        var isEpub = book.format === "epub" || /\.epub$/i.test(book.pdfName || "") || /\.epub$/i.test(book.pdf || "");
+        var fmtLabel = isEpub ? "EPUB" : "PDF";
 
         detailBody.innerHTML =
           '<nav class="crumbs" aria-label="面包屑">' +
@@ -544,21 +570,23 @@
           '<p class="d-author"><button type="button" id="authorLink">' + esc(book.author) + '</button> <span class="yr">· ' + esc(book.year) + '</span></p>' +
 
           '<div class="d-actions">' +
-            '<a class="big-btn read" href="' + esc(book.readUrl) + '" target="_blank" rel="noopener">' + ICON.play + '在线阅读</a>' +
+            (isEpub
+              ? '<button type="button" class="big-btn read" id="epubReadBtn">' + ICON.play + '在线阅读</button>'
+              : '<a class="big-btn read" href="' + esc(book.readUrl) + '" target="_blank" rel="noopener">' + ICON.play + '在线阅读</a>') +
             '<button type="button" class="big-btn shelf" id="shelfBtn" aria-pressed="' + inShelf + '">' + ICON.books +
               '<span id="shelfBtnText">' + (inShelf ? "已加入书架，点此移出" : "加入书架") + '</span>' +
               '<span aria-hidden="true">▾</span></button>' +
             '<div class="dl-row">' +
-              '<a class="dl-main" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '">' + ICON.download + 'PDF，' + esc(book.size) + '</a>' +
+              '<a class="dl-main" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
               '<button type="button" class="dl-menu-btn" id="dlMenuBtn" aria-label="更多下载选项" aria-expanded="false">⋮</button>' +
               '<div class="dl-menu" id="dlMenu" hidden>' +
-                '<a href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '">' + ICON.download + '下载 PDF（' + esc(book.size) + '）</a>' +
-                '<a href="' + esc(book.pdf) + '" target="_blank" rel="noopener">' + ICON.file + '在浏览器打开 PDF</a>' +
+                '<a href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
+                (isEpub ? '' : '<a href="' + esc(book.pdf) + '" target="_blank" rel="noopener">' + ICON.file + '在浏览器打开 PDF</a>') +
                 '<a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + ICON.shield + '去来源网站（' + esc(book.sourceLabel) + '）</a>' +
               '</div>' +
             '</div>' +
             '<a class="big-btn send" href="' + mailHref + '">发送到 ' + ICON.mail + ' 邮箱</a>' +
-            '<p class="shelf-note">书架保存在这台设备上，刷新后还在；下载的 PDF 也保存在你的设备上。</p>' +
+            '<p class="shelf-note">书架保存在这台设备上，刷新后还在；下载的文件也保存在你的设备上。</p>' +
           '</div>' +
 
           '<div class="d-tabs" role="group" aria-label="书籍信息">' +
@@ -569,7 +597,7 @@
           '<div class="d-panel" id="panelIntro">' +
             '<div class="fact-row">' +
               '<span class="fact">' + ICON.shield + esc(book.rights) + '</span>' +
-              '<span class="fact">' + ICON.file + 'PDF · ' + esc(book.pages) + ' · ' + esc(book.size) + '</span>' +
+              '<span class="fact">' + ICON.file + fmtLabel + ' · ' + esc(book.pages) + ' · ' + esc(book.size) + '</span>' +
             '</div>' +
             '<div class="tags">' +
               '<span class="tag rights ' + book.rightsClass + '">' + esc(book.rights) + '</span>' +
@@ -578,7 +606,7 @@
               '<span class="tag">' + esc(book.year) + '</span>' +
             '</div>' +
             '<div class="intro"><p>' + esc(book.desc) + '</p>' +
-            '<p class="src-line">来源：' + esc(book.source) + '。点上方「在线阅读」去来源网站读全文，或点「PDF，' + esc(book.size) + '」把站内排版的 PDF 下载到设备。</p></div>' +
+            '<p class="src-line">来源：' + esc(book.source) + '。点上方「在线阅读」去来源网站读全文，或点下方下载按钮把文件下载到设备。</p></div>' +
           '</div>' +
 
           '<div class="d-panel" id="panelInfo" hidden>' +
@@ -589,7 +617,7 @@
             '<tr><th>权利性质</th><td>' + esc(book.rights) + '</td></tr>' +
             '<tr><th>年份</th><td>' + esc(book.year) + '</td></tr>' +
             '<tr><th>语言</th><td>' + esc(book.lang) + '</td></tr>' +
-            '<tr><th>格式</th><td>PDF · ' + esc(book.pages) + ' · ' + esc(book.size) + '</td></tr>' +
+            '<tr><th>格式</th><td>' + fmtLabel + ' · ' + esc(book.pages) + ' · ' + esc(book.size) + '</td></tr>' +
             '<tr><th>来源</th><td>' + esc(book.source) + '<br><a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + esc(book.sourceLabel) + ' ↗</a></td></tr>' +
             '</table>' +
           '</div>' +
@@ -624,14 +652,16 @@
           syncShelfBadge();
           renderList();
         });
+        var epubBtn = document.getElementById("epubReadBtn");
+        if (epubBtn) epubBtn.addEventListener("click", function(){ openEpubReader(book, book.pdf); });
         var menuBtn = document.getElementById("dlMenuBtn");
         var menu = document.getElementById("dlMenu");
-        menuBtn.addEventListener("click", function(e){
+        if (menuBtn && menu) menuBtn.addEventListener("click", function(e){
           e.stopPropagation();
           menu.hidden = !menu.hidden;
           menuBtn.setAttribute("aria-expanded", menu.hidden ? "false" : "true");
         });
-        menu.addEventListener("click", function(){ menu.hidden = true; });
+        if (menu) menu.addEventListener("click", function(){ menu.hidden = true; });
         var tabIntro = document.getElementById("tabIntro");
         var tabInfo = document.getElementById("tabInfo");
         tabIntro.addEventListener("click", function(){
@@ -713,6 +743,53 @@
         goHome(); setShelfOnly(true); window.scrollTo(0, 0);
       });
 
+      /* ---------- EPUB 在线阅读（epub.js，点开才从 CDN 加载） ---------- */
+      var erRendition = null, erBook = null, erFont = 100;
+      function loadScript(src){
+        return new Promise(function(resolve, reject){
+          var s = document.createElement("script");
+          s.src = src; s.onload = resolve; s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      }
+      function openEpubReader(book, path){
+        var box = document.getElementById("epubReader");
+        var view = document.getElementById("erView");
+        document.getElementById("erTitle").textContent = book.title;
+        box.hidden = false;
+        view.innerHTML = '<p class="er-msg">正在打开 EPUB…</p>';
+        var libs = window.ePub ? Promise.resolve()
+          : loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js")
+              .then(function(){ return loadScript("https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"); });
+        libs.then(function(){
+          return fetch(path).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+        }).then(function(buf){
+          view.innerHTML = "";
+          erBook = window.ePub(buf);
+          erRendition = erBook.renderTo(view, { width: "100%", height: "100%", flow: "paginated", spread: "none" });
+          erRendition.themes.fontSize(erFont + "%");
+          return erRendition.display();
+        }).catch(function(){
+          view.innerHTML = '<p class="er-msg">EPUB 打开失败，检查网络后重试，或点 EPUB 按钮下载到设备看。</p>';
+        });
+      }
+      function closeEpubReader(){
+        document.getElementById("epubReader").hidden = true;
+        try { if (erRendition) erRendition.destroy(); } catch (e) {}
+        try { if (erBook) erBook.destroy(); } catch (e) {}
+        erRendition = null; erBook = null;
+        document.getElementById("erView").innerHTML = "";
+      }
+      document.getElementById("erClose").addEventListener("click", closeEpubReader);
+      document.getElementById("erPrev").addEventListener("click", function(){ if (erRendition) erRendition.prev(); });
+      document.getElementById("erNext").addEventListener("click", function(){ if (erRendition) erRendition.next(); });
+      document.getElementById("erBigger").addEventListener("click", function(){
+        erFont = Math.min(180, erFont + 10); if (erRendition) erRendition.themes.fontSize(erFont + "%");
+      });
+      document.getElementById("erSmaller").addEventListener("click", function(){
+        erFont = Math.max(70, erFont - 10); if (erRendition) erRendition.themes.fontSize(erFont + "%");
+      });
+
       window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome };
       renderList();
       syncShelfBadge();
@@ -738,7 +815,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224a" defer></script>
+<script src="upload.js?v=20261224b" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
