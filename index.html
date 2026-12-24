@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224e" />
+    <link rel="stylesheet" href="upload.css?v=20261224f" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -576,16 +576,16 @@
           '<div class="d-actions">' +
             (isEpub
               ? '<button type="button" class="big-btn read" id="epubReadBtn">' + ICON.play + '在线阅读</button>'
-              : '<a class="big-btn read" href="' + esc(book.readUrl) + '" target="_blank" rel="noopener">' + ICON.play + '在线阅读</a>') +
+              : '<a class="big-btn read" href="' + esc(book.readUrl) + '" target="_blank" rel="noopener" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.play + '在线阅读</a>') +
             '<button type="button" class="big-btn shelf" id="shelfBtn" aria-pressed="' + inShelf + '">' + ICON.books +
               '<span id="shelfBtnText">' + (inShelf ? "已加入书架，点此移出" : "加入书架") + '</span>' +
               '<span aria-hidden="true">▾</span></button>' +
             '<div class="dl-row">' +
-              '<a class="dl-main" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
+              '<a class="dl-main" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
               '<button type="button" class="dl-menu-btn" id="dlMenuBtn" aria-label="更多下载选项" aria-expanded="false">⋮</button>' +
               '<div class="dl-menu" id="dlMenu" hidden>' +
-                '<a href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
-                (isEpub ? '' : '<a href="' + esc(book.pdf) + '" target="_blank" rel="noopener">' + ICON.file + '在浏览器打开 PDF</a>') +
+                '<a href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
+                (isEpub ? '' : '<a href="' + esc(book.pdf) + '" target="_blank" rel="noopener" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.file + '在浏览器打开 PDF</a>') +
                 '<a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + ICON.shield + '去来源网站（' + esc(book.sourceLabel) + '）</a>' +
               '</div>' +
             '</div>' +
@@ -775,8 +775,27 @@
           : loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js")
               .then(function(){ return loadScript("https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"); });
         libs.then(function(){
+          if (/\.b64$/.test(path) && book.partRaw) {
+            /* 新分片 EPUB：原始字节，3片并行拉回拼好 */
+            var baseR = path.replace(/\.b64$/, ""), nR = book.parts || 0;
+            var bufsR = new Array(nR), nxR = 0;
+            var workerR = function(){
+              if (nxR >= nR) return Promise.resolve();
+              var i = nxR++;
+              return fetch(baseR + "." + (i + 1) + ".b64").then(function(r){
+                if (!r.ok) throw new Error(r.status);
+                return r.arrayBuffer();
+              }).then(function(b){ bufsR[i] = b; return workerR(); });
+            };
+            return Promise.all([workerR(), workerR(), workerR()]).then(function(){
+              var total = bufsR.reduce(function(s, b){ return s + b.byteLength; }, 0);
+              var out = new Uint8Array(total), off = 0;
+              bufsR.forEach(function(b){ out.set(new Uint8Array(b), off); off += b.byteLength; });
+              return out.buffer;
+            });
+          }
           if (/\.b64$/.test(path)) {
-            /* 分片存的 EPUB：逐片拉 base64 拼回再解码 */
+            /* 旧分片存的 EPUB：逐片拉 base64 拼回再解码 */
             var base = path.replace(/\.b64$/, ""), t = "";
             var step = function(i){
               return fetch(base + "." + i + ".b64").then(function(r){
@@ -831,6 +850,18 @@ document.addEventListener('click',async function(e){
  try{
   var href=a.getAttribute('href');
   var base=href.replace(/\.b64$/,'');
+  var dlName0=a.getAttribute('download')||''; var mime0=/\.epub$/i.test(dlName0)?'application/epub+zip':'application/pdf';
+  if(a.getAttribute('data-raw')==='1'){
+   /* 新分片：原始字节，3片并行拉回拼 Blob（旧分片是 base64 文本，走下面老路） */
+   var n=parseInt(a.getAttribute('data-parts')||'0',10);
+   var bufs=new Array(n); var nx=0;
+   async function worker(){ while(nx<n){ var i=nx++; var rr=await fetch(base+'.'+(i+1)+'.b64'); if(!rr.ok) throw new Error(rr.status); bufs[i]=await rr.arrayBuffer(); } }
+   await Promise.all([worker(),worker(),worker()]);
+   var blob0=new Blob(bufs,{type:mime0}); var url0=URL.createObjectURL(blob0);
+   if(a.hasAttribute('download')){var l0=document.createElement('a');l0.href=url0;l0.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l0);l0.click();l0.remove();}
+   else if(win)win.location=url0; else window.location=url0;
+   a.innerHTML=orig; return;
+  }
   var t=''; var got=false;
   for(var i=1;i<=60;i++){ var r=await fetch(base+'.'+i+'.b64'); if(!r.ok) break; var ct=(await r.text()).replace(/\s/g,''); if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true; }
   if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t=''; for(var p of parts){ var r2=await fetch(p); if(!r2.ok){ ok=false; break; } t+=(await r2.text()).trim(); } if(!ok){ t=(await (await fetch(href)).text()).trim(); } }
@@ -842,7 +873,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224e" defer></script>
+<script src="upload.js?v=20261224f" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

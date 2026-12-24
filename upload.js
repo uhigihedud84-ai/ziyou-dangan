@@ -440,11 +440,12 @@
       var fmt = isEpub ? "epub" : "pdf";
       var fmtLabel = isEpub ? "EPUB" : "PDF";
       var stamp = makeStamp();
-      /* 大文件分片存 .b64：65MB 整文件 base64 后约87MB，一次 PUT 会被 GitHub 接口拒。
-         超过12MB 切成每片6MB（6MB是3的倍数，base64拼接无填充问题），
-         存 pdf/up-xxx.1.b64、.2.b64…，书目 pdf 指向 pdf/up-xxx.b64，
-         下载/阅读时站内自动拼回（index.html 已有拼片逻辑）。 */
-      var CHUNK = 6 * 1024 * 1024;
+      /* 大文件分片：65MB 整文件 base64 后约87MB，一次 PUT 会被 GitHub 接口拒。
+         超过12MB 切成每片8MB 原始字节，存 pdf/up-xxx.1.b64、.2.b64…
+         （文件名沿用 .b64，内容是原始字节不是 base64 文本，条目 partRaw=1 标记；
+         以前双重 base64 要多传78%，现在只多33%）。
+         3 片并行传，单片失败只重试那片。下载/阅读时站内按 partRaw 拼回。 */
+      var CHUNK = 8 * 1024 * 1024;
       var parts = buf.byteLength > 12 * 1024 * 1024 ? Math.ceil(buf.byteLength / CHUNK) : 0;
       var fname = "up-" + stamp + (parts ? ".b64" : "." + fmt);
       var path = (isEpub ? "epub/" : "pdf/") + fname;
@@ -459,22 +460,58 @@
         });
       } else {
         uploadP = (function () {
-          var chain = Promise.resolve({ ok: true, status: 201, data: {} });
+          /* 3 片并行：单连接常吃不满手机带宽，并行能明显提速；
+             同分支并发写偶发 409/422，单片退避重试，不整本重来。 */
+          var CONC = 3;
+          var loaded = [], sizes = [];
           for (var i = 0; i < parts; i++) {
-            (function (idx) {
-              chain = chain.then(function (prev) {
-                if (!prev.ok) return prev;
-                return bufToB64Fast(buf.slice(idx * CHUNK, Math.min(buf.byteLength, (idx + 1) * CHUNK)))
-                  .then(function (chunkB64) {
-                    return ghUpload(token, path.replace(/\.b64$/, "." + (idx + 1) + ".b64"),
-                      { message: "上传《" + title + "》" + fmtLabel + " 分片" + (idx + 1) + "/" + parts,
-                        content: btoa(chunkB64), branch: BRANCH },
-                      function (pct) { if (onProgress) onProgress(Math.round((idx + pct / 100) / parts * 100)); });
-                  });
-              });
-            })(i);
+            sizes[i] = Math.min(buf.byteLength, (i + 1) * CHUNK) - i * CHUNK;
+            loaded[i] = 0;
           }
-          return chain;
+          function report() {
+            if (!onProgress) return;
+            var done = 0;
+            for (var j = 0; j < parts; j++) done += loaded[j];
+            onProgress(Math.min(100, Math.round(done / buf.byteLength * 100)));
+          }
+          function uploadChunk(idx, attempt) {
+            return bufToB64Fast(buf.slice(idx * CHUNK, Math.min(buf.byteLength, (idx + 1) * CHUNK)))
+              .then(function (chunkB64) {
+                return ghUpload(token, path.replace(/\.b64$/, "." + (idx + 1) + ".b64"),
+                  { message: "上传《" + title + "》" + fmtLabel + " 分片" + (idx + 1) + "/" + parts,
+                    content: chunkB64, branch: BRANCH },
+                  function (pct) { loaded[idx] = sizes[idx] * pct / 100; report(); });
+              }).then(function (res) {
+                if (res.ok) { loaded[idx] = sizes[idx]; report(); return res; }
+                var retryable = res.status === 0 || res.status === 409 || res.status === 422 ||
+                                res.status === 429 || res.status >= 500;
+                if (retryable && attempt < 3) {
+                  loaded[idx] = 0; report();
+                  var wait = 1000 * Math.pow(2, attempt) + Math.floor(Math.random() * 500);
+                  return new Promise(function (r) { setTimeout(r, wait); })
+                    .then(function () { return uploadChunk(idx, attempt + 1); });
+                }
+                return res;
+              });
+          }
+          return new Promise(function (resolve) {
+            var next = 0, running = 0, finished = 0, firstFail = null;
+            function pump() {
+              while (running < CONC && next < parts && !firstFail) {
+                (function (idx) {
+                  running++;
+                  uploadChunk(idx, 0).then(function (res) {
+                    running--; finished++;
+                    if (!res.ok && !firstFail) firstFail = res;
+                    if (firstFail && running === 0) return resolve(firstFail);
+                    if (finished === parts) return resolve({ ok: true, status: 201, data: {} });
+                    pump();
+                  });
+                })(next++);
+              }
+            }
+            pump();
+          });
         })();
       }
       return Promise.all([coverP, uploadP]).then(function (both) {
@@ -503,7 +540,7 @@
           sourceLabel: "自由档案",
           keywords: title + " " + author
         };
-        if (parts) entry.parts = parts;
+        if (parts) { entry.parts = parts; entry.partRaw = 1; }
         if (cp.cover) entry.coverImg = cp.cover;
         return entry;
       });
