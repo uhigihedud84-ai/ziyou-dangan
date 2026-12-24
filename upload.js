@@ -17,16 +17,19 @@
     /* 视图切换和返回历史由 index.html 统一管（返回键回首页） */
     if (Z && Z.showUploadView) { Z.showUploadView(); return; }
     homeView.hidden = true; detailView.hidden = true; uploadView.hidden = false;
-    $("navUpload").setAttribute("aria-pressed", "true");
+    var nu = $("navUpload"); if (nu) nu.setAttribute("aria-pressed", "true");
     $("navHome").setAttribute("aria-pressed", "false");
     window.scrollTo(0, 0);
   }
   function hideUpload() {
     uploadView.hidden = true;
-    $("navUpload").setAttribute("aria-pressed", "false");
+    var nu2 = $("navUpload"); if (nu2) nu2.setAttribute("aria-pressed", "false");
   }
-  $("navUpload").addEventListener("click", showUpload);
-  ["navHome", "navShelf", "logoBtn"].forEach(function (id) {
+  var menuUp = $("menuUpload");
+  if (menuUp) menuUp.addEventListener("click", function () {
+    if (Z && Z.closeMenu) Z.closeMenu(showUpload); else showUpload();
+  });
+  ["navHome", "logoBtn"].forEach(function (id) {
     var el = $(id); if (el) el.addEventListener("click", hideUpload);
   });
 
@@ -1194,7 +1197,7 @@
     writePending(o);
   }
   refreshMyBooks();
-  $("navUpload").addEventListener("click", refreshMyBooks);
+  if (menuUp) menuUp.addEventListener("click", refreshMyBooks);
 
   function deleteBook(id, btn) {
     var token = tokenInput.value.trim();

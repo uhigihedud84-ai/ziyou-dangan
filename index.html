@@ -193,6 +193,42 @@
         .intro p{font-size:14.5px}
       }
       @media (prefers-reduced-motion: reduce){ .card .cover{transition:none} }
+
+      /* 侧边菜单（三条杠） */
+      .menu-btn{flex:none;width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:var(--ink);cursor:pointer;border-radius:8px;padding:0}
+      .menu-btn:hover{background:var(--chip-bg);color:var(--teal-dark)}
+      .drawer-mask{position:fixed;inset:0;background:rgba(20,35,45,.45);z-index:70;opacity:0;pointer-events:none;transition:opacity .22s ease}
+      .drawer-mask.open{opacity:1;pointer-events:auto}
+      .drawer{position:fixed;top:0;left:0;bottom:0;width:min(300px,84vw);background:var(--surface);z-index:71;transform:translateX(-102%);transition:transform .24s ease;box-shadow:4px 0 24px rgba(20,35,45,.22);overflow-y:auto;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+      .drawer.open{transform:translateX(0)}
+      .drawer-head{padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+      .drawer-head .logo{padding:0}
+      .drawer-group{margin:14px 0 2px;padding:7px 18px;background:var(--chip-bg);color:var(--muted);font-size:12.5px;letter-spacing:.08em}
+      .drawer-item{display:flex;align-items:center;gap:12px;width:100%;background:none;border:0;color:var(--ink);font-size:14.5px;text-align:left;padding:11px 18px;cursor:pointer;min-height:44px}
+      .drawer-item:hover{background:var(--chip-bg)}
+      .drawer-item svg{flex:none;color:var(--teal)}
+      .drawer-item .grow{flex:1}
+      .drawer-item .cnt{color:var(--muted);font-size:12.5px}
+      .drawer-sub .drawer-item{padding-left:50px;font-size:13.5px;min-height:40px}
+      .drawer-item .chev{color:var(--muted);font-size:13px;transition:transform .2s ease}
+      .drawer-item[aria-expanded="true"] .chev{transform:rotate(90deg)}
+      /* 我的图书馆 / 下载历史 */
+      .lib-head{display:flex;align-items:baseline;gap:10px;margin:20px 0 12px;border-bottom:1.5px solid var(--teal);padding-bottom:6px}
+      .lib-head h2{margin:0;font-size:19px;font-weight:600;color:var(--teal)}
+      .lib-head .spacer{flex:1}
+      .lib-head .clear-hist{background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;padding:4px 2px;text-decoration:underline;text-underline-offset:3px}
+      .lib-tabs{display:flex;gap:7px;margin:0 0 14px}
+      .lib-tabs button{border:1px solid var(--line);background:var(--chip-bg);color:var(--muted);font-size:13.5px;padding:7px 16px;border-radius:999px;cursor:pointer;min-height:36px}
+      .lib-tabs button[aria-pressed="true"]{background:var(--btn);color:#fff;border-color:var(--btn);font-weight:600}
+      .hist-list{display:flex;flex-direction:column}
+      .hist-row{display:flex;align-items:center;gap:13px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);text-align:left;padding:10px 2px;cursor:pointer;font:inherit}
+      .hist-row .cover{flex:none;width:42px;aspect-ratio:5/7;border-radius:3px;overflow:hidden;box-shadow:var(--cover-shadow)}
+      .hist-row .h-main{flex:1;min-width:0}
+      .hist-row .h-title{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .hist-row .h-sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+      .hist-row .h-time{flex:none;font-size:12px;color:var(--muted)}
+      @media (prefers-reduced-motion: reduce){ .drawer,.drawer-mask{transition:none} }
+
     </style>
   </head>
   <body>
@@ -202,12 +238,46 @@
         <div class="spacer"></div>
         <nav>
           <button type="button" id="navHome" aria-pressed="true">首页</button>
-          <button type="button" id="navUpload" aria-pressed="false">上传</button>
-          <button type="button" id="navShelf" aria-pressed="false">我的书架<span class="shelf-count" id="shelfCount" hidden>0</span></button>
-          <button type="button" id="navInstall" hidden>装到桌面</button>
+          <button type="button" class="menu-btn" id="menuBtn" aria-label="打开菜单" aria-expanded="false">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+          </button>
         </nav>
       </div>
     </header>
+
+
+    <div class="drawer-mask" id="drawerMask"></div>
+    <aside class="drawer" id="drawer" aria-label="菜单" aria-hidden="true">
+      <div class="drawer-head"><span class="logo">自由<em>档案</em></span></div>
+      <p class="drawer-group">个人</p>
+      <button type="button" class="drawer-item" id="menuLibrary">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span class="grow">我的图书馆</span><span class="shelf-count" id="shelfCount" hidden>0</span>
+      </button>
+      <button type="button" class="drawer-item" id="menuHistory">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 1 2.5 6"/><path d="M3.5 12H8M3.5 12l2-4.5"/><path d="M12 8v4.5l3 2"/></svg>
+        <span class="grow">下载历史记录</span>
+      </button>
+      <p class="drawer-group">探索</p>
+      <button type="button" class="drawer-item" id="menuRandom">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3.5h4.5V8"/><path d="M4 20 20.5 3.5"/><path d="M20.5 16v4.5H16"/><path d="m14.5 14.5 6 6"/><path d="M4 4.5l5 5"/></svg>
+        <span class="grow">随机一本书</span>
+      </button>
+      <button type="button" class="drawer-item" id="menuCats" aria-expanded="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.5" cy="6.5" r="1.15" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="4.5" cy="17.5" r="1.15" fill="currentColor" stroke="none"/></svg>
+        <span class="grow">类别</span><span class="chev" aria-hidden="true">›</span>
+      </button>
+      <div class="drawer-sub" id="drawerCats" hidden></div>
+      <p class="drawer-group">贡献</p>
+      <button type="button" class="drawer-item" id="menuUpload">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16.5v-12"/><path d="m6.5 9 5.5-5.5L17.5 9"/><path d="M4 20.5h16"/></svg>
+        <span class="grow">上传</span>
+      </button>
+      <button type="button" class="drawer-item" id="navInstall" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+        <span class="grow">装到桌面</span>
+      </button>
+    </aside>
 
     <main class="wrap">
       <section id="homeView">
@@ -252,6 +322,24 @@
           <p id="emptyText">没有找到这本书。换个书名或作者试试。</p>
           <button type="button" id="clearBtn">清除搜索，看全部书目</button>
         </div>
+      </section>
+
+
+      <section id="libraryView" hidden>
+        <div class="lib-head"><h2>我的图书馆</h2></div>
+        <div class="lib-tabs" role="group" aria-label="我的图书馆">
+          <button type="button" id="libTabShelf" aria-pressed="true">我的书架</button>
+          <button type="button" id="libTabMine" aria-pressed="false">我上传的书</button>
+        </div>
+        <div class="grid" id="libGrid"></div>
+        <div class="empty" id="libEmpty" hidden><p id="libEmptyText"></p></div>
+      </section>
+
+      <section id="historyView" hidden>
+        <div class="lib-head"><h2>下载历史记录</h2><div class="spacer"></div>
+          <button type="button" class="clear-hist" id="clearHistory">清空记录</button></div>
+        <div class="hist-list" id="histList"></div>
+        <div class="empty" id="histEmpty" hidden><p>还没有下载记录。点开一本书，点下载按钮就会记在这里。</p></div>
       </section>
 
       <section id="detailView" hidden>
@@ -521,7 +609,7 @@
       function renderList(){
         var found = BOOKS.filter(matches);
         var searching = state.q.trim() || state.cat !== "all";
-        recTitle.textContent = state.shelfOnly ? "我的书架" : (searching ? "搜索结果" : "个人推荐");
+        recTitle.textContent = state.shelfOnly ? "我的书架" : (state.q.trim() ? "搜索结果" : (state.cat !== "all" ? CAT_LABEL[state.cat] : "个人推荐"));
         emptyEl.hidden = found.length > 0;
         emptyText.textContent = state.shelfOnly
           ? "书架还是空的。点开一本书，点「加入书架」就能放进来。"
@@ -547,7 +635,7 @@
       function setShelfOnly(on){
         state.shelfOnly = on;
         document.getElementById("navHome").setAttribute("aria-pressed", on ? "false" : "true");
-        document.getElementById("navShelf").setAttribute("aria-pressed", on ? "true" : "false");
+        var ns = document.getElementById("navShelf"); if (ns) ns.setAttribute("aria-pressed", on ? "true" : "false");
         renderList();
       }
       /* ---------- 返回导航：视图切换纳入 history ----------
@@ -566,6 +654,8 @@
         if (er && !er.hidden) closeEpubReader();
         detailView.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
+        var lv = document.getElementById("libraryView"); if (lv) lv.hidden = true;
+        var hv = document.getElementById("historyView"); if (hv) hv.hidden = true;
         homeView.hidden = false;
         var nu = document.getElementById("navUpload"); if (nu) nu.setAttribute("aria-pressed", "false");
         window.scrollTo(0, homeScrollY);
@@ -592,14 +682,29 @@
         var er = document.getElementById("epubReader");
         if (er && !er.hidden) closeEpubReader();
         homeView.hidden = true; detailView.hidden = true;
+        var lv2 = document.getElementById("libraryView"); if (lv2) lv2.hidden = true;
+        var hv2 = document.getElementById("historyView"); if (hv2) hv2.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
-        document.getElementById("navUpload").setAttribute("aria-pressed", "true");
+        var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
         document.getElementById("navHome").setAttribute("aria-pressed", "false");
         window.scrollTo(0, 0);
         navPush("upload", null, "#upload");
       }
       window.addEventListener("popstate", function(e){
         var st = e.state;
+        /* 菜单开着按返回：只关菜单，不退页面 */
+        if (menuOpen){
+          menuOpen = false; paintDrawer();
+          if (st && st.ziyouNav){ navDepth = st.depth || 0; navView = st.view; navBookId = st.id || null; }
+          return;
+        }
+        /* 点菜单项关闭菜单后，回到原记录再执行跳转 */
+        if (menuPopAction){
+          var ma = menuPopAction; menuPopAction = null;
+          if (st && st.ziyouNav){ navDepth = st.depth || 0; navView = st.view; navBookId = st.id || null; }
+          ma();
+          return;
+        }
         if (!st || !st.ziyouNav){
           navDepth = 0; navView = "home"; navBookId = null;
           renderHomeView();
@@ -620,13 +725,19 @@
           if (navBookId !== st.id || detailView.hidden) openBook(st.id, { fromHistory: true });
           navView = "reader"; navBookId = st.id;
           openEpubReader(bk, bk.pdf, true);
+        } else if (st.view === "library"){
+          showLibraryView(true);
+        } else if (st.view === "history"){
+          showHistoryView(true);
         } else if (st.view === "upload"){
           navView = "upload"; navBookId = null;
           var er2 = document.getElementById("epubReader");
           if (er2 && !er2.hidden) closeEpubReader();
           homeView.hidden = true; detailView.hidden = true;
+          var lv3 = document.getElementById("libraryView"); if (lv3) lv3.hidden = true;
+          var hv3 = document.getElementById("historyView"); if (hv3) hv3.hidden = true;
           var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
-          document.getElementById("navUpload").setAttribute("aria-pressed", "true");
+          var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
           document.getElementById("navHome").setAttribute("aria-pressed", "false");
           window.scrollTo(0, 0);
         }
@@ -681,10 +792,10 @@
               '<span id="shelfBtnText">' + (inShelf ? "已加入书架，点此移出" : "加入书架") + '</span>' +
               '<span aria-hidden="true">▾</span></button>' +
             '<div class="dl-row">' +
-              '<a class="dl-main" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
+              '<a class="dl-main" data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
               '<button type="button" class="dl-menu-btn" id="dlMenuBtn" aria-label="更多下载选项" aria-expanded="false">⋮</button>' +
               '<div class="dl-menu" id="dlMenu" hidden>' +
-                '<a href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
+                '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
                 (isEpub ? '' : '<a href="' + esc(book.pdf) + '" target="_blank" rel="noopener" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.file + '在浏览器打开 PDF</a>') +
                 '<a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + ICON.shield + '去来源网站（' + esc(book.sourceLabel) + '）</a>' +
               '</div>' +
@@ -732,6 +843,8 @@
 
         homeView.hidden = true;
         var uvv = document.getElementById("uploadView"); if (uvv) uvv.hidden = true;
+        var lvv = document.getElementById("libraryView"); if (lvv) lvv.hidden = true;
+        var hvv = document.getElementById("historyView"); if (hvv) hvv.hidden = true;
         detailView.hidden = false;
         if (prevView !== "reader" || prevId !== book.id) window.scrollTo(0, 0);
         if (opts.fromHistory){
@@ -859,9 +972,7 @@
       document.getElementById("navHome").addEventListener("click", function(){
         goHome(function(){ setShelfOnly(false); window.scrollTo(0, 0); });
       });
-      document.getElementById("navShelf").addEventListener("click", function(){
-        goHome(function(){ setShelfOnly(true); window.scrollTo(0, 0); });
-      });
+
 
       /* 书目走 GitHub 接口即时更新，文件走 Pages 要等部署几分钟：
          刚传完的书 Pages 上还没有分片（404），改走仓库直链拉，
@@ -971,7 +1082,190 @@
         erFont = Math.max(70, erFont - 10); if (erRendition) erRendition.themes.fontSize(erFont + "%");
       });
 
-      window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome, showUploadView: showUploadView };
+
+      /* ---------- 侧边菜单 / 我的图书馆 / 下载历史 / 随机一本 / 类别 ---------- */
+      var menuOpen = false, menuPopAction = null;
+      var drawerEl = document.getElementById("drawer");
+      var drawerMask = document.getElementById("drawerMask");
+      var menuBtn = document.getElementById("menuBtn");
+      function paintDrawer(){
+        drawerEl.classList.toggle("open", menuOpen);
+        drawerMask.classList.toggle("open", menuOpen);
+        drawerEl.setAttribute("aria-hidden", menuOpen ? "false" : "true");
+        menuBtn.setAttribute("aria-expanded", menuOpen ? "true" : "false");
+        document.body.style.overflow = menuOpen ? "hidden" : "";
+      }
+      function openMenu(){
+        if (menuOpen) return;
+        renderDrawerCats();
+        menuOpen = true; paintDrawer();
+        /* 菜单占一条历史记录：按返回先关菜单，不退出网站 */
+        try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, menu: 1 }, "", location.pathname + location.search + location.hash); } catch (e) {}
+      }
+      function closeMenu(action){
+        if (!menuOpen){ if (action) action(); return; }
+        menuOpen = false; paintDrawer();
+        menuPopAction = action || null;
+        history.back();
+      }
+      menuBtn.addEventListener("click", openMenu);
+      drawerMask.addEventListener("click", function(){ closeMenu(); });
+      document.addEventListener("keydown", function(e){ if (e.key === "Escape" && menuOpen) closeMenu(); });
+
+      function catCount(cat){
+        return BOOKS.filter(function(b){ return cat === "all" || b.cat === cat; }).length;
+      }
+      function renderDrawerCats(){
+        var box = document.getElementById("drawerCats");
+        box.innerHTML = [["all","全部"],["pub","公版经典"],["self","本站自编"]].map(function(c){
+          return '<button type="button" class="drawer-item" data-menu-cat="' + c[0] + '">' +
+            '<span class="grow">' + c[1] + '</span><span class="cnt">' + catCount(c[0]) + ' 本</span></button>';
+        }).join("");
+        Array.prototype.forEach.call(box.querySelectorAll("[data-menu-cat]"), function(btn){
+          btn.addEventListener("click", function(){
+            var cat = btn.getAttribute("data-menu-cat");
+            closeMenu(function(){
+              goHome(function(){
+                qInput.value = ""; state.q = "";
+                setShelfOnly(false); setCat(cat);
+                var cats = document.getElementById("cats");
+                cats.hidden = false;
+                document.getElementById("optsToggle").setAttribute("aria-expanded", "true");
+                window.scrollTo(0, 0);
+              });
+            });
+          });
+        });
+      }
+      document.getElementById("menuCats").addEventListener("click", function(){
+        var box = document.getElementById("drawerCats");
+        box.hidden = !box.hidden;
+        this.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+      });
+
+      var lastRandomId = "";
+      try { lastRandomId = localStorage.getItem("ziyou_last_random") || ""; } catch (e) {}
+      document.getElementById("menuRandom").addEventListener("click", function(){
+        closeMenu(function(){
+          if (!BOOKS.length) return;
+          var pool = BOOKS.filter(function(b){ return b.id !== lastRandomId && b.id !== navBookId; });
+          if (!pool.length) pool = BOOKS;
+          var pick = pool[Math.floor(Math.random() * pool.length)];
+          lastRandomId = pick.id;
+          try { localStorage.setItem("ziyou_last_random", pick.id); } catch (e) {}
+          openBook(pick.id);
+        });
+      });
+
+      /* 我的图书馆：书架 + 我上传的书 */
+      var libTab = "shelf";
+      function isMine(b){
+        return /^up-/.test(b.id || "") && /^(pdf|epub)\/up-[a-z0-9]+\.(pdf|epub|b64)$/.test(b.pdf || "");
+      }
+      function renderLibrary(){
+        document.getElementById("libTabShelf").setAttribute("aria-pressed", libTab === "shelf" ? "true" : "false");
+        document.getElementById("libTabMine").setAttribute("aria-pressed", libTab === "mine" ? "true" : "false");
+        var list = libTab === "shelf"
+          ? BOOKS.filter(function(b){ return shelf[b.id]; })
+          : BOOKS.filter(isMine).slice().reverse();
+        var grid = document.getElementById("libGrid");
+        var empty = document.getElementById("libEmpty");
+        grid.innerHTML = list.map(cardHTML).join("");
+        bindCards(grid);
+        empty.hidden = list.length > 0;
+        document.getElementById("libEmptyText").textContent = libTab === "shelf"
+          ? "书架还是空的。点开一本书，点「加入书架」就能放进来。"
+          : "还没有你上传的书。点菜单里的「上传」传一本吧。";
+      }
+      function showLibraryView(fromHistory){
+        if (!fromHistory && navView === "home") homeScrollY = window.scrollY || 0;
+        var er = document.getElementById("epubReader");
+        if (er && !er.hidden) closeEpubReader();
+        homeView.hidden = true; detailView.hidden = true;
+        var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
+        var hv = document.getElementById("historyView"); if (hv) hv.hidden = true;
+        document.getElementById("libraryView").hidden = false;
+        renderLibrary();
+        window.scrollTo(0, 0);
+        if (fromHistory){ navView = "library"; navBookId = null; }
+        else navPush("library", null, "#library");
+      }
+      document.getElementById("libTabShelf").addEventListener("click", function(){ libTab = "shelf"; renderLibrary(); });
+      document.getElementById("libTabMine").addEventListener("click", function(){ libTab = "mine"; renderLibrary(); });
+      document.getElementById("menuLibrary").addEventListener("click", function(){
+        closeMenu(function(){ showLibraryView(false); });
+      });
+
+      /* 下载历史记录：本地存书 id + 时间 */
+      var DL_KEY = "ziyou_downloads_v1";
+      function loadDownloads(){
+        try {
+          var arr = JSON.parse(localStorage.getItem(DL_KEY) || "[]");
+          return Array.isArray(arr) ? arr.filter(function(x){ return x && x.id; }) : [];
+        } catch (e) { return []; }
+      }
+      window.__recordDownload = function(id){
+        if (!id) return;
+        var arr = loadDownloads().filter(function(x){ return x.id !== id; });
+        arr.unshift({ id: id, ts: Date.now() });
+        try { localStorage.setItem(DL_KEY, JSON.stringify(arr.slice(0, 200))); } catch (e) {}
+      };
+      /* 没被分片拦截的直链下载（内置书等）点击即记；分片下载在拼好后记 */
+      document.addEventListener("click", function(e){
+        var a = e.target.closest ? e.target.closest("a[download][data-book-id]") : null;
+        if (!a) return;
+        var href = a.getAttribute("href") || "";
+        if (/\.b64$/.test(href) || /^(pdf|epub)\/up-/.test(href)) return;
+        window.__recordDownload(a.getAttribute("data-book-id"));
+      });
+      function fmtTime(ts){
+        var d = new Date(ts), now = new Date();
+        var pad = function(n){ return (n < 10 ? "0" : "") + n; };
+        var hm = pad(d.getHours()) + ":" + pad(d.getMinutes());
+        if (d.toDateString() === now.toDateString()) return "今天 " + hm;
+        var y = new Date(now.getTime() - 86400000);
+        if (d.toDateString() === y.toDateString()) return "昨天 " + hm;
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + hm;
+      }
+      function renderHistory(){
+        var arr = loadDownloads();
+        var rows = arr.map(function(x){
+          var b = byId(x.id);
+          if (!b) return "";
+          return '<button type="button" class="hist-row" data-id="' + esc(b.id) + '">' + coverHTML(b) +
+            '<span class="h-main"><span class="h-title">' + esc(b.title) + '</span>' +
+            '<span class="h-sub" style="display:block">' + esc(b.author) + '</span></span>' +
+            '<span class="h-time">' + fmtTime(x.ts) + '</span></button>';
+        }).join("");
+        document.getElementById("histList").innerHTML = rows;
+        document.getElementById("histEmpty").hidden = !!rows;
+        document.getElementById("clearHistory").hidden = !rows;
+        Array.prototype.forEach.call(document.querySelectorAll("#histList .hist-row"), function(row){
+          row.addEventListener("click", function(){ openBook(row.getAttribute("data-id")); });
+        });
+      }
+      function showHistoryView(fromHistory){
+        if (!fromHistory && navView === "home") homeScrollY = window.scrollY || 0;
+        var er = document.getElementById("epubReader");
+        if (er && !er.hidden) closeEpubReader();
+        homeView.hidden = true; detailView.hidden = true;
+        var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
+        var lv = document.getElementById("libraryView"); if (lv) lv.hidden = true;
+        document.getElementById("historyView").hidden = false;
+        renderHistory();
+        window.scrollTo(0, 0);
+        if (fromHistory){ navView = "history"; navBookId = null; }
+        else navPush("history", null, "#history");
+      }
+      document.getElementById("menuHistory").addEventListener("click", function(){
+        closeMenu(function(){ showHistoryView(false); });
+      });
+      document.getElementById("clearHistory").addEventListener("click", function(){
+        try { localStorage.removeItem(DL_KEY); } catch (e) {}
+        renderHistory();
+      });
+
+      window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome, showUploadView: showUploadView, closeMenu: closeMenu };
       renderList();
       syncShelfBadge();
       /* 直接打开详情链接：先垫一条首页记录再进详情，返回回首页不退出。
@@ -979,7 +1273,11 @@
          upload.js 拉到书目后会按 hash 再 openBook（同 id 不重复加记录）。 */
       var initId = location.hash && location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : "";
       try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
-      if (initId && initId !== "upload"){
+      if (initId === "library" || initId === "history"){
+        navDepth = 1;
+        try { history.pushState({ ziyouNav: 1, view: initId, id: null, depth: 1 }, "", "#" + initId); } catch (e) {}
+        if (initId === "library") showLibraryView(true); else showHistoryView(true);
+      } else if (initId && initId !== "upload"){
         navDepth = 1; navView = "detail"; navBookId = initId;
         try { history.pushState({ ziyouNav: 1, view: "detail", id: initId, depth: 1 }, "", "#" + initId); } catch (e) {}
         openBook(initId, { fromHistory: true });
@@ -1002,6 +1300,7 @@ document.addEventListener('click',async function(e){
    var blob0=new Blob(bufs,{type:mime0}); var url0=URL.createObjectURL(blob0);
    if(a.hasAttribute('download')){var l0=document.createElement('a');l0.href=url0;l0.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l0);l0.click();l0.remove();}
    else if(win)win.location=url0; else window.location=url0;
+   if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
    a.innerHTML=orig; return;
   }
   if(!/\.b64$/.test(href)){
@@ -1010,6 +1309,7 @@ document.addEventListener('click',async function(e){
    var blob1=await r0.blob(); var url1=URL.createObjectURL(blob1);
    if(a.hasAttribute('download')){var l1=document.createElement('a');l1.href=url1;l1.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l1);l1.click();l1.remove();}
    else if(win)win.location=url1; else window.location=url1;
+   if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
    a.innerHTML=orig; return;
   }
   var t=''; var got=false;
@@ -1019,11 +1319,12 @@ document.addEventListener('click',async function(e){
   var url=URL.createObjectURL(blob);
   if(a.hasAttribute('download')){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();}
   else if(win)win.location=url; else window.location=url;
+  if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
  }catch(err){if(win)win.close();alert('文件加载失败，刚上传的书可能还在同步，稍等几分钟再试');}
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224k" defer></script>
+<script src="upload.js?v=20261224l" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
