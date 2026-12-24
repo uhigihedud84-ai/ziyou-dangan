@@ -137,14 +137,29 @@
             return r.json();
           }, function (e) { if (timer) clearTimeout(timer); throw e; });
         };
-        var raw = "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH + "/books.json?t=" + Date.now();
-        return timed(raw, 6000)
-          .catch(function () {
-            return timed("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/books.json?t=" + Date.now(), 10000);
-          })
-          .catch(function () {
-            return timed("books.json?t=" + Date.now(), 10000);
-          })
+        /* 多路竞速，谁先回用谁（旧版先等 raw 6 秒，国内无代理白等） */
+        var t0 = Date.now();
+        var urls = [
+          "books.json?t=" + t0,
+          "https://cdn.statically.io/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/books.json?t=" + t0,
+          "https://gcore.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/books.json?t=" + t0,
+          "https://testingcf.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/books.json?t=" + t0,
+          "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH + "/books.json?t=" + t0
+        ];
+        return new Promise(function (resolve, reject) {
+          var fails = 0, done = false;
+          urls.forEach(function (u, i) {
+            setTimeout(function () {
+              if (done) return;
+              timed(u, 9000).then(function (list) {
+                if (!done && Array.isArray(list)) { done = true; resolve(list); }
+                else if (++fails >= urls.length && !done) reject(new Error("catalogue race failed"));
+              }, function () {
+                if (++fails >= urls.length && !done) reject(new Error("catalogue race failed"));
+              });
+            }, i * 600);
+          });
+        })
           .then(function (list) {
             if (Array.isArray(list)) { catCache.list = list; catCache.etag = ""; writeBooksCache(list, ""); }
             return list;
@@ -402,7 +417,7 @@
     if (window.JSZip) return Promise.resolve(window.JSZip);
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+      s.src = "https://gcore.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
       s.onload = function () { window.JSZip ? resolve(window.JSZip) : reject(new Error("no jszip")); };
       s.onerror = reject;
       document.head.appendChild(s);

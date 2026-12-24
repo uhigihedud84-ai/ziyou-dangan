@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224o" />
+    <link rel="stylesheet" href="upload.css?v=20261224p" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -190,8 +190,13 @@
       .big-btn.shelf[aria-pressed="true"]{background:var(--chip-bg);border-color:var(--teal-dark);color:var(--teal-dark);font-weight:600}
       .big-btn.send{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
       .dl-row{display:flex;position:relative}
-      #epubReader{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}
-      #epubReader[hidden]{display:none}
+      #epubReader,#pdfReader{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}
+      #epubReader[hidden],#pdfReader[hidden]{display:none}
+      #prView{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center;padding:10px 6px}
+      #prView canvas{max-width:none;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.25)}
+      .pr-prog{height:5px;background:var(--line)}
+      .pr-prog i{display:block;height:100%;width:0;background:var(--teal);transition:width .2s}
+      .pr-page{min-width:76px;text-align:center;font-size:14px;color:var(--muted)}
       .er-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
       .er-bar .er-title{flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .er-bar button{min-height:40px;min-width:44px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:15px;cursor:pointer;padding:6px 10px}
@@ -489,6 +494,22 @@
         </div>
       </div>
 
+      <div id="pdfReader" hidden role="dialog" aria-label="PDF 阅读">
+        <div class="er-bar">
+          <button type="button" id="prClose">‹ 返回</button>
+          <span class="er-title" id="prTitle"></span>
+          <button type="button" id="prSmaller" aria-label="缩小">−</button>
+          <button type="button" id="prBigger" aria-label="放大">+</button>
+        </div>
+        <div class="pr-prog"><i id="prProg"></i></div>
+        <div id="prView"><p class="er-msg" id="prMsg">正在打开…</p></div>
+        <div class="er-foot">
+          <button type="button" id="prPrev">上一页</button>
+          <span class="pr-page" id="prPage"></span>
+          <button type="button" id="prNext">下一页</button>
+        </div>
+      </div>
+
       <footer>
         <h2>关于自由档案</h2>
         <p>只收录公开合法书籍：自编作品、公开文选、公版经典。</p>
@@ -728,7 +749,7 @@
       }
       function renderHomeView(){
         var er = document.getElementById("epubReader");
-        if (er && !er.hidden) closeEpubReader();
+        if (er && !er.hidden) closeEpubReader(); if (typeof closePdfReader === 'function') closePdfReader();
         detailView.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
         var lv = document.getElementById("libraryView"); if (lv) lv.hidden = true;
@@ -757,7 +778,7 @@
         if (navView === "upload") return;
         if (navView === "home") homeScrollY = window.scrollY || 0;
         var er = document.getElementById("epubReader");
-        if (er && !er.hidden) closeEpubReader();
+        if (er && !er.hidden) closeEpubReader(); if (typeof closePdfReader === 'function') closePdfReader();
         homeView.hidden = true; detailView.hidden = true;
         var lv2 = document.getElementById("libraryView"); if (lv2) lv2.hidden = true;
         var hv2 = document.getElementById("historyView"); if (hv2) hv2.hidden = true;
@@ -800,14 +821,15 @@
           if (pendingHomeAction){ var a = pendingHomeAction; pendingHomeAction = null; a(); }
         } else if (st.view === "detail"){
           var er = document.getElementById("epubReader");
-          if (er && !er.hidden) closeEpubReader();
+          if (er && !er.hidden) closeEpubReader(); if (typeof closePdfReader === 'function') closePdfReader();
           openBook(st.id, { fromHistory: true });
         } else if (st.view === "reader"){
           var bk = byId(st.id);
           if (!bk) return;
           if (navBookId !== st.id || detailView.hidden) openBook(st.id, { fromHistory: true });
           navView = "reader"; navBookId = st.id;
-          openEpubReader(bk, bk.pdf, true);
+          if (bk.format === "epub" || /\.epub$/i.test(bk.pdfName || "") || /\.epub$/i.test(bk.pdf || "")) openEpubReader(bk, bk.pdf, true);
+          else openPdfReader(bk, true);
         } else if (st.view === "library"){
           showLibraryView(true);
         } else if (st.view === "history"){
@@ -815,7 +837,7 @@
         } else if (st.view === "upload"){
           navView = "upload"; navBookId = null;
           var er2 = document.getElementById("epubReader");
-          if (er2 && !er2.hidden) closeEpubReader();
+          if (er2 && !er2.hidden) closeEpubReader(); if (typeof closePdfReader === 'function') closePdfReader();
           homeView.hidden = true; detailView.hidden = true;
           var lv3 = document.getElementById("libraryView"); if (lv3) lv3.hidden = true;
           var hv3 = document.getElementById("historyView"); if (hv3) hv3.hidden = true;
@@ -870,7 +892,7 @@
           '<div class="d-actions">' +
             (isEpub
               ? '<button type="button" class="big-btn read" id="epubReadBtn">' + ICON.play + '在线阅读</button>'
-              : '<a class="big-btn read" href="' + esc(book.readUrl) + '" target="_blank" rel="noopener" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.play + '在线阅读</a>') +
+              : '<button type="button" class="big-btn read" id="pdfReadBtn">' + ICON.play + '在线阅读</button>') +
             '<button type="button" class="big-btn shelf" id="shelfBtn" aria-pressed="' + inShelf + '">' + ICON.books +
               '<span id="shelfBtnText">' + (inShelf ? "已加入书架，点此移出" : "加入书架") + '</span>' +
               '<span aria-hidden="true">▾</span></button>' +
@@ -879,7 +901,7 @@
               '<button type="button" class="dl-menu-btn" id="dlMenuBtn" aria-label="更多下载选项" aria-expanded="false">⋮</button>' +
               '<div class="dl-menu" id="dlMenu" hidden>' +
                 '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
-                (isEpub ? '' : '<a href="' + esc(book.pdf) + '" target="_blank" rel="noopener" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.file + '在浏览器打开 PDF</a>') +
+                (isEpub ? '' : '<a href="' + esc(book.pdf) + '" data-native="1" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.file + '在浏览器打开 PDF</a>') +
                 '<a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + ICON.shield + '去来源网站（' + esc(book.sourceLabel) + '）</a>' +
               '</div>' +
             '</div>' +
@@ -970,6 +992,8 @@
         });
         var epubBtn = document.getElementById("epubReadBtn");
         if (epubBtn) epubBtn.addEventListener("click", function(){ openEpubReader(book, book.pdf); });
+        var pdfBtn = document.getElementById("pdfReadBtn");
+        if (pdfBtn) pdfBtn.addEventListener("click", function(){ openPdfReader(book); });
         var menuBtn = document.getElementById("dlMenuBtn");
         var menu = document.getElementById("dlMenu");
         if (menuBtn && menu) menuBtn.addEventListener("click", function(e){
@@ -1058,39 +1082,129 @@
       });
 
 
-      /* 文件拉取顺序：本站 Pages 同域（无代理最稳）→ jsDelivr 镜像
-         （国内可达，分片 8MB/直存书 ≤12MB 都在它 20MB 限制内）→
-         raw 直链最后（国内直连大概率打不开，只作有代理时的兜底）。
-         每条路只等响应头 10 秒，卡住就换下一条，不无限白屏。 */
-      window.__fetchPartSrc = function(path){
+      /* 文件拉取：多路竞速。旧版串行一条等10秒、且只等响应头，
+         正文卡住就无限「正在准备」；cdn.jsdelivr.net 国内也常打不开。
+         现在本站/镜像同时开跑（错峰2秒加路，省流量），谁先下完用谁，
+         正文12秒没新数据就掐掉那条路，带进度回调。 */
+      window.__bookSources = function(path){
         var enc = path.split("/").map(encodeURIComponent).join("/");
-        var sources = [
+        return [
           path,
+          "https://cdn.statically.io/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
+          "https://gcore.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
+          "https://testingcf.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
+          "https://fastly.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
           "https://cdn.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
           "https://raw.githubusercontent.com/uhigihedud84-ai/ziyou-dangan/main/" + enc
         ];
-        var tryOne = function(url){
-          var ctrl = ("AbortController" in window) ? new AbortController() : null;
-          var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
-          return fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function(r){
-            if (timer) clearTimeout(timer);
-            if (!r.ok) throw new Error(r.status);
-            return { r: r, url: url };
-          }, function(e){ if (timer) clearTimeout(timer); throw e; });
+      };
+      window.__fetchBytes = function(path, onProgress){
+        var sources = window.__bookSources(path);
+        var attempt = function(url, state){
+          return new Promise(function(resolve, reject){
+            var ctrl = ("AbortController" in window) ? new AbortController() : null;
+            state.ctrl = ctrl;
+            var stall = null, done = false;
+            var arm = function(){
+              if (stall) clearTimeout(stall);
+              stall = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 12000);
+            };
+            arm();
+            fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function(r){
+              if (!r.ok) throw new Error(r.status);
+              var total = parseInt(r.headers.get("content-length") || "0", 10) || 0;
+              if (!r.body || !r.body.getReader) return r.arrayBuffer();
+              var reader = r.body.getReader(), chunks = [], got = 0;
+              var pump = function(){
+                return reader.read().then(function(x){
+                  if (x.done) return;
+                  arm();
+                  chunks.push(x.value); got += x.value.byteLength;
+                  if (got > state.best){ state.best = got; if (onProgress) onProgress(got, total, url); }
+                  return pump();
+                });
+              };
+              return pump().then(function(){
+                var out = new Uint8Array(got), off = 0;
+                chunks.forEach(function(c){ out.set(c, off); off += c.byteLength; });
+                return out.buffer;
+              });
+            }).then(function(buf){
+              done = true; if (stall) clearTimeout(stall);
+              resolve({ buf: buf, url: url });
+            }, function(e){
+              if (stall) clearTimeout(stall);
+              reject(e);
+            });
+          });
         };
-        var chain = function(list){
-          var p = Promise.reject(new Error("none"));
-          list.forEach(function(u){ p = p.catch(function(){ return tryOne(u); }); });
-          return p;
+        var race = function(){
+          return new Promise(function(resolve, reject){
+            var state = { best: 0 }, ctrls = [], settled = false, fails = 0, started = 0;
+            var launch = function(i){
+              if (settled || i >= sources.length) return;
+              started++;
+              var st = { best: 0 };
+              attempt(sources[i], st).then(function(x){
+                if (settled) return;
+                settled = true;
+                ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} });
+                resolve(x);
+              }, function(){
+                fails++;
+                if (!settled && fails >= sources.length) reject(new Error("all sources failed"));
+                else if (!settled && started < sources.length) launch(started);
+              });
+              ctrls.push(st.ctrl);
+            };
+            launch(0); launch(1); launch(2);
+            setTimeout(function(){ if (!settled && started < 5) { launch(started); launch(started); } }, 2500);
+            setTimeout(function(){ if (!settled) { while (started < sources.length) launch(started); } }, 6000);
+            setTimeout(function(){
+              if (!settled){ settled = true; ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} }); reject(new Error("timeout")); }
+            }, 150000);
+          });
         };
-        return chain(sources).catch(function(){
-          /* 都没拉到：可能刚上传 Pages 还没部署、镜像还没同步，等 3 秒再试前两条 */
-          return new Promise(function(res){ setTimeout(res, 3000); })
-            .then(function(){ return chain(sources.slice(0, 2)); });
+        return race().catch(function(){
+          /* 刚上传还没同步时等2秒再竞速一轮 */
+          return new Promise(function(res){ setTimeout(res, 2000); }).then(race);
+        });
+      };
+      /* 只探哪条路通（Range 0-0），给 PDF.js 逐页拉取选最快源 */
+      window.__probeSource = function(path){
+        var sources = window.__bookSources(path);
+        return new Promise(function(resolve, reject){
+          var settled = false, fails = 0, ctrls = [];
+          sources.slice(0, 5).forEach(function(url, i){
+            setTimeout(function(){
+              if (settled) return;
+              var ctrl = ("AbortController" in window) ? new AbortController() : null;
+              ctrls.push(ctrl);
+              var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 8000) : null;
+              fetch(url, { headers: { Range: "bytes=0-0" }, signal: ctrl ? ctrl.signal : undefined })
+                .then(function(r){
+                  if (timer) clearTimeout(timer);
+                  try { r.body && r.body.cancel(); } catch (e) {}
+                  if (!r.ok && r.status !== 206) throw new Error(r.status);
+                  if (settled) return;
+                  settled = true;
+                  ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} });
+                  resolve(url);
+                }, function(){
+                  if (timer) clearTimeout(timer);
+                  if (++fails >= 5 && !settled) reject(new Error("probe failed"));
+                });
+            }, i * 700);
+          });
+        });
+      };
+      window.__fetchPartSrc = function(path){
+        return window.__fetchBytes(path).then(function(x){
+          return { r: new Response(x.buf), url: x.url };
         });
       };
       window.__fetchPart = function(path){
-        return window.__fetchPartSrc(path).then(function(x){ return x.r; });
+        return window.__fetchBytes(path).then(function(x){ return new Response(x.buf); });
       };
 
       /* ---------- EPUB 在线阅读（epub.js，点开才从 CDN 加载） ---------- */
@@ -1118,9 +1232,23 @@
         erRendition = null; erBook = null;
         box.hidden = false;
         view.innerHTML = '<p class="er-msg">正在打开 EPUB…</p>';
+        var libRace = function(pkg){
+          var hosts = ["gcore.jsdelivr.net", "testingcf.jsdelivr.net", "fastly.jsdelivr.net", "cdn.jsdelivr.net"];
+          return new Promise(function(resolve, reject){
+            var fails = 0, done = false;
+            hosts.forEach(function(h, i){
+              setTimeout(function(){
+                if (done) return;
+                loadScript("https://" + h + "/npm/" + pkg).then(function(){
+                  if (!done){ done = true; resolve(); }
+                }, function(){ if (++fails >= hosts.length && !done) reject(new Error("lib fail")); });
+              }, i * 1200);
+            });
+          });
+        };
         var libs = window.ePub ? Promise.resolve()
-          : loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js")
-              .then(function(){ return loadScript("https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"); });
+          : libRace("jszip@3.10.1/dist/jszip.min.js")
+              .then(function(){ return libRace("epubjs@0.3.93/dist/epub.min.js"); });
         libs.then(function(){
           if (/\.b64$/.test(path) && book.partRaw) {
             /* 新分片 EPUB：原始字节，3片并行拉回拼好 */
@@ -1184,6 +1312,154 @@
       });
       document.getElementById("erSmaller").addEventListener("click", function(){
         erFont = Math.max(70, erFont - 10); if (erRendition) erRendition.themes.fontSize(erFont + "%");
+      });
+
+      /* ---------- PDF 在线阅读（PDF.js 同页逐页，苹果不新开窗口不白屏） ---------- */
+      var prDoc = null, prTask = null, prPage = 1, prZoom = 1, prGen = 0, prRendering = false;
+      function prMsg(t){ var m = document.getElementById("prMsg"); if (m) m.textContent = t; }
+      function prProg(loaded, total){
+        var bar = document.getElementById("prProg");
+        if (bar) bar.style.width = total ? Math.min(100, Math.round(loaded / total * 100)) + "%" : "0";
+      }
+      function loadPdfJs(){
+        if (window.pdfjsLib) return Promise.resolve();
+        var urls = ["pdf.min.js?v=20261224p",
+          "https://gcore.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js",
+          "https://testingcf.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"];
+        return new Promise(function(resolve, reject){
+          var fails = 0, done = false;
+          urls.forEach(function(u, i){
+            setTimeout(function(){
+              if (done || window.pdfjsLib){ if (!done){ done = true; resolve(); } return; }
+              loadScript(u).then(function(){
+                if (!done){ done = true; resolve(); }
+              }, function(){ if (++fails >= urls.length && !done) reject(new Error("pdfjs fail")); });
+            }, i * 2500);
+          });
+        }).then(function(){
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = "pdf.worker.min.js?v=20261224p";
+        });
+      }
+      function prRender(){
+        if (!prDoc || prRendering) return;
+        prRendering = true;
+        var gen = prGen;
+        prDoc.getPage(prPage).then(function(page){
+          if (gen !== prGen) return;
+          var view = document.getElementById("prView");
+          var base = page.getViewport({ scale: 1 });
+          var fit = Math.max(0.3, (view.clientWidth - 14) / base.width);
+          var dpr = Math.min(2, window.devicePixelRatio || 1);
+          var vp = page.getViewport({ scale: fit * prZoom * dpr });
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+          canvas.style.width = Math.floor(vp.width / dpr) + "px";
+          view.innerHTML = ""; view.appendChild(canvas); view.scrollTop = 0;
+          document.getElementById("prPage").textContent = prPage + " / " + prDoc.numPages;
+          return page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+        }).then(function(){ prRendering = false; }, function(){
+          prRendering = false;
+          if (gen === prGen) prMsg("这一页加载失败，点上一页/下一页重试，或下载到设备看。");
+        });
+      }
+      function closePdfReader(){
+        var box = document.getElementById("pdfReader");
+        if (!box || box.hidden) return;
+        box.hidden = true;
+        prGen++;
+        try { if (prTask) prTask.destroy(); } catch (e) {}
+        try { if (prDoc) prDoc.destroy(); } catch (e) {}
+        prTask = null; prDoc = null;
+        document.getElementById("prView").innerHTML = '<p class="er-msg" id="prMsg">正在打开…</p>';
+        prProg(0, 0);
+      }
+      function openPdfReader(book, fromHistory){
+        if (!fromHistory && navView !== "reader") navPush("reader", book.id, "#" + book.id);
+        var gen = ++prGen;
+        prPage = 1; prZoom = 1; prDoc = null;
+        document.getElementById("prTitle").textContent = book.title;
+        document.getElementById("prPage").textContent = "";
+        var box = document.getElementById("pdfReader");
+        box.hidden = false;
+        document.getElementById("prView").innerHTML = '<p class="er-msg" id="prMsg">正在打开，正在找最快的路…</p>';
+        prProg(0, 0);
+        var path = book.pdf || book.readUrl;
+        var dataPromise;
+        if (/\.b64$/.test(path) && book.partRaw && book.parts) {
+          /* 分片大书：多路竞速逐片拉，进度百分比 */
+          var baseR = path.replace(/\.b64$/, ""), nR = book.parts;
+          var bufs = new Array(nR), doneParts = 0, nx = 0;
+          var worker = function(){
+            if (nx >= nR) return Promise.resolve();
+            var i = nx++;
+            return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
+              prMsg("正在加载 " + Math.round((doneParts + (total ? got / total : 0)) / nR * 100) + "%（第 " + (i + 1) + "/" + nR + " 片）");
+              prProg(doneParts + (total ? got / total : 0), nR);
+            }).then(function(x){ bufs[i] = x.buf; doneParts++; return worker(); });
+          };
+          dataPromise = Promise.all([worker(), worker()]).then(function(){
+            var total = bufs.reduce(function(s, b){ return s + b.byteLength; }, 0);
+            var out = new Uint8Array(total), off = 0;
+            bufs.forEach(function(b){ out.set(new Uint8Array(b), off); off += b.byteLength; });
+            return { data: out };
+          });
+        } else if (/\.b64$/.test(path)) {
+          dataPromise = window.__fetchBytes(path, function(got, total){
+            if (total) { prMsg("正在加载 " + Math.round(got / total * 100) + "%"); prProg(got, total); }
+          }).then(function(x){
+            var t = new TextDecoder().decode(x.buf).replace(/\s/g, "");
+            if (path.indexOf("up-artvasari") >= 0) t = t.split("").reverse().join("");
+            var bin = atob(t), out = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return { data: out };
+          });
+        } else {
+          /* 直存书：探最快源，PDF.js 用 Range 只拉当前页附近，不用整本下完 */
+          dataPromise = window.__probeSource(path).then(function(url){
+            return { url: url };
+          }, function(){
+            return window.__fetchBytes(path, function(got, total){
+              if (total) { prMsg("正在加载 " + Math.round(got / total * 100) + "%"); prProg(got, total); }
+            }).then(function(x){ return { data: new Uint8Array(x.buf) }; });
+          });
+        }
+        loadPdfJs().then(function(){ return dataPromise; }).then(function(src){
+          if (gen !== prGen) return;
+          prMsg("正在打开…");
+          var opts = { rangeChunkSize: 131072, disableAutoFetch: true };
+          if (src.url) opts.url = src.url; else opts.data = src.data;
+          prTask = window.pdfjsLib.getDocument(opts);
+          prTask.onProgress = function(p){
+            if (gen !== prGen) return;
+            if (p.total) { prMsg("正在加载 " + Math.round(p.loaded / p.total * 100) + "%"); prProg(p.loaded, p.total); }
+          };
+          return prTask.promise;
+        }).then(function(doc){
+          if (!doc || gen !== prGen) return;
+          prDoc = doc; prProg(1, 1);
+          prRender();
+        }).catch(function(){
+          if (gen !== prGen) return;
+          document.getElementById("prView").innerHTML =
+            '<p class="er-msg">打开失败：网络没拉到这本书。<br>刚上传的书等几分钟再试；也可以返回点下载按钮存到设备看。</p>';
+          prProg(0, 0);
+        });
+      }
+      document.getElementById("prClose").addEventListener("click", function(){
+        if (navView === "reader" && navDepth > 0) history.back();
+        else closePdfReader();
+      });
+      document.getElementById("prPrev").addEventListener("click", function(){
+        if (prDoc && prPage > 1){ prPage--; prRender(); }
+      });
+      document.getElementById("prNext").addEventListener("click", function(){
+        if (prDoc && prPage < prDoc.numPages){ prPage++; prRender(); }
+      });
+      document.getElementById("prBigger").addEventListener("click", function(){
+        prZoom = Math.min(3, prZoom * 1.25); prRender();
+      });
+      document.getElementById("prSmaller").addEventListener("click", function(){
+        prZoom = Math.max(0.5, prZoom / 1.25); prRender();
       });
 
 
@@ -1329,7 +1605,7 @@
       function showLibraryView(fromHistory){
         if (!fromHistory && navView === "home") homeScrollY = window.scrollY || 0;
         var er = document.getElementById("epubReader");
-        if (er && !er.hidden) closeEpubReader();
+        if (er && !er.hidden) closeEpubReader(); if (typeof closePdfReader === 'function') closePdfReader();
         homeView.hidden = true; detailView.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
         var hv = document.getElementById("historyView"); if (hv) hv.hidden = true;
@@ -1396,7 +1672,7 @@
       function showHistoryView(fromHistory){
         if (!fromHistory && navView === "home") homeScrollY = window.scrollY || 0;
         var er = document.getElementById("epubReader");
-        if (er && !er.hidden) closeEpubReader();
+        if (er && !er.hidden) closeEpubReader(); if (typeof closePdfReader === 'function') closePdfReader();
         homeView.hidden = true; detailView.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
         var lv = document.getElementById("libraryView"); if (lv) lv.hidden = true;
@@ -1434,53 +1710,91 @@
     </script>
   <script>
 document.addEventListener('click',async function(e){
- var a=e.target.closest('a[href$=".b64"],a[href^="pdf/up-"],a[href^="epub/up-"]'); if(!a) return; e.preventDefault();
- var orig=a.innerHTML; a.innerHTML='正在准备文件…'; var win=a.hasAttribute('download')?null:window.open('','_blank'); if(win){win.document.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;padding:40px 24px;color:#333"><p id="m">正在打开书籍，网络慢时请稍等…</p><script>setTimeout(function(){document.getElementById("m").textContent="还在加载，网络有点慢；长时间没出来请返回重试，或点下载按钮存到设备看。"},25000)<\/script>');win.document.close();}
+ var a=e.target.closest('a[href$=".b64"],a[href^="pdf/up-"],a[href^="epub/up-"]'); if(!a) return;
+ var href=a.getAttribute('href');
+ var isDl=a.hasAttribute('download');
+ /* 直存小书下载：不拦截，让浏览器自己下（自带进度，不卡「正在准备」） */
+ if(isDl && !/\.b64$/.test(href)){
+   if(window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
+   return;
+ }
+ e.preventDefault();
+ var orig=a.innerHTML;
+ var setLabel=function(t){ a.innerHTML=t; };
+ setLabel('正在准备文件…');
  try{
-  var href=a.getAttribute('href');
   var base=href.replace(/\.b64$/,'');
   var dlName0=a.getAttribute('download')||''; var mime0=/\.epub$/i.test(dlName0)?'application/epub+zip':'application/pdf';
+  var saveBlob=function(blob){
+    var url=URL.createObjectURL(blob);
+    if(isDl){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();
+      if(window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));}
+    else window.location=url;
+  };
+  if(a.getAttribute('data-native')==='1' && !/\.b64$/.test(href)){
+    /* 在浏览器打开：探最快源直接跳，不先整本下载 */
+    setLabel('正在找最快的路…');
+    var u=await window.__probeSource(href);
+    window.location=u; a.innerHTML=orig; return;
+  }
   if(a.getAttribute('data-raw')==='1'){
-   /* 新分片：原始字节，3片并行拉回拼 Blob（旧分片是 base64 文本，走下面老路） */
    var n=parseInt(a.getAttribute('data-parts')||'0',10);
-   var bufs=new Array(n); var nx=0;
-   async function worker(){ while(nx<n){ var i=nx++; var rr=await window.__fetchPart(base+'.'+(i+1)+'.b64'); if(!rr.ok) throw new Error(rr.status); bufs[i]=await rr.arrayBuffer(); } }
-   await Promise.all([worker(),worker(),worker()]);
-   var blob0=new Blob(bufs,{type:mime0}); var url0=URL.createObjectURL(blob0);
-   if(a.hasAttribute('download')){var l0=document.createElement('a');l0.href=url0;l0.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l0);l0.click();l0.remove();}
-   else if(win)win.location=url0; else window.location=url0;
-   if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
+   var bufs=new Array(n); var nx=0; var doneParts=0;
+   async function worker(){ while(nx<n){ var i=nx++;
+     var x=await window.__fetchBytes(base+'.'+(i+1)+'.b64',function(got,total){
+       var pct=Math.round((doneParts+(total?got/total:0))/n*100);
+       setLabel((isDl?'正在下载 ':'正在准备 ')+pct+'%');
+     });
+     bufs[i]=x.buf; doneParts++; setLabel((isDl?'正在下载 ':'正在准备 ')+Math.round(doneParts/n*100)+'%');
+   } }
+   await Promise.all([worker(),worker()]);
+   saveBlob(new Blob(bufs,{type:mime0}));
    a.innerHTML=orig; return;
   }
   if(!/\.b64$/.test(href)){
-   /* 没分片的小书：先确认哪条路通。阅读直接跳那个地址让浏览器原生打开
-      （边下边看，苹果上 blob PDF 会白屏）；下载才拼 Blob 保文件名。 */
-   var got0=await window.__fetchPartSrc(href);
-   if(!a.hasAttribute('download')&&win&&/\.pdf$/i.test(href)){ try{got0.r.body&&got0.r.body.cancel();}catch(e){} win.location=got0.url; a.innerHTML=orig; return; }
-   var blob1=await got0.r.blob(); var url1=URL.createObjectURL(blob1);
-   if(a.hasAttribute('download')){var l1=document.createElement('a');l1.href=url1;l1.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l1);l1.click();l1.remove();}
-   else if(win)win.location=url1; else window.location=url1;
-   if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
+   var got0=await window.__fetchBytes(href,function(got,total){
+     if(total) setLabel('正在下载 '+Math.round(got/total*100)+'%');
+   });
+   saveBlob(new Blob([got0.buf],{type:mime0}));
    a.innerHTML=orig; return;
   }
   var t=''; var got=false;
-  for(var i=1;i<=60;i++){ var r; try{ r=await window.__fetchPart(base+'.'+i+'.b64'); }catch(e){ break; } if(!r.ok) break; var ct=(await r.text()).replace(/\s/g,''); if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true; }
-  if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t=''; for(var p of parts){ var r2; try{ r2=await window.__fetchPart(p); }catch(e){ ok=false; break; } if(!r2.ok){ ok=false; break; } t+=(await r2.text()).trim(); } if(!ok){ t=(await (await window.__fetchPart(href)).text()).trim(); } }
-  var dlName=a.getAttribute('download')||''; var mime=/\.epub$/i.test(dlName)?'application/epub+zip':'application/pdf'; var blob=await (await fetch('data:'+mime+';base64,'+t.replace(/\s/g,''))).blob();
-  var url=URL.createObjectURL(blob);
-  if(a.hasAttribute('download')){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();}
-  else if(win)win.location=url; else window.location=url;
-  if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
- }catch(err){if(win)win.close();alert('文件加载失败：网络没拉到这本书。刚上传的书等几分钟再试；老书多半是网络问题，换个网络或点下载按钮重试');}
+  for(var i=1;i<=60;i++){ var x2; try{ x2=await window.__fetchBytes(base+'.'+i+'.b64'); }catch(err){ break; }
+    var ct=new TextDecoder().decode(x2.buf).replace(/\s/g,'');
+    if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true;
+    setLabel((isDl?'正在下载 ':'正在准备 ')+'第 '+i+' 片'); }
+  if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t='';
+    for(var p of parts){ try{ var x3=await window.__fetchBytes(p); t+=new TextDecoder().decode(x3.buf).trim(); }catch(err){ ok=false; break; } }
+    if(!ok){ var x4=await window.__fetchBytes(href); t=new TextDecoder().decode(x4.buf).trim(); } }
+  var bin=atob(t.replace(/\s/g,'')); var out=new Uint8Array(bin.length);
+  for(var j=0;j<bin.length;j++) out[j]=bin.charCodeAt(j);
+  saveBlob(new Blob([out],{type:mime0}));
+ }catch(err){ alert('文件加载失败：网络没拉到这本书。刚上传的书等几分钟再试；老书多半是网络问题，换个网络重试'); }
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224o" defer></script>
+<script src="upload.js?v=20261224p" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function(){
-      navigator.serviceWorker.register("sw.js").catch(function(){});
+      navigator.serviceWorker.register("sw.js").then(function(reg){
+        reg.update().catch(function(){});
+        reg.addEventListener("updatefound", function(){
+          var nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", function(){
+            /* 已有旧版在跑、新版装好：提示刷新，别让手机一直跑旧代码 */
+            if (nw.state === "installed" && navigator.serviceWorker.controller){
+              var bar = document.createElement("button");
+              bar.textContent = "有新版，点此刷新";
+              bar.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));z-index:99;padding:12px 22px;border:0;border-radius:999px;background:#0f766e;color:#fff;font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.3)";
+              bar.addEventListener("click", function(){ location.reload(); });
+              document.body.appendChild(bar);
+            }
+          });
+        });
+      }).catch(function(){});
     });
   }
   var btn = document.getElementById("navInstall");
