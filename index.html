@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261225a" />
+    <link rel="stylesheet" href="upload.css?v=20261225b" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -122,6 +122,10 @@
       /* zylibrary 大标志：横幅叉掉后露出，宽约屏宽一半，小于横幅框 */
       .brandmark{display:none;text-align:center;font-size:clamp(40px,13.5vw,64px);font-weight:300;letter-spacing:-.02em;line-height:1.08;color:var(--brand);margin:16px 0 0;user-select:none}
       .brandmark em{font-style:normal;color:var(--teal)}
+      .brandmark svg{width:.55em;height:.92em;vertical-align:-.27em;margin-left:.01em;overflow:visible}
+      .brandmark svg .bm-page{fill:none;stroke:currentColor;stroke-width:3.4;stroke-linecap:round}
+      .brandmark svg .bm-page-in{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;opacity:.55}
+      .brandmark svg .bm-mark{fill:var(--teal)}
       html[data-banner-closed="1"] .brandmark{display:block}
       html[data-banner-closed="1"] .banner{display:none}
       html[data-banner-closed="1"] .slogan{margin-top:5px}
@@ -358,7 +362,7 @@
 
     <main class="wrap">
       <section id="homeView">
-        <div class="brandmark" aria-label="zylibrary"><em>z</em>ylibrary</div>
+        <div class="brandmark" aria-label="zylibrary"><em>z</em>ylibrar<svg viewBox="0 0 48 80" aria-hidden="true"><path class="bm-mark" d="M29 32h9v21l-4.5-4.4L29 53z"/><path class="bm-page" d="M3 5c8 4 15 12 20.5 24M45 5c-8 4-15 12-20.5 24M24 29c0 15-3 31-11 41-5 5-10 3-9.5-4"/><path class="bm-page-in" d="M10 6c6 5 10 12 13.2 20.5M38 6c-6 5-10 12-13.2 20.5"/></svg></div>
         <p class="slogan">通往知识和文化的门户。人人皆可访问。</p>
 
         <div class="banner" id="banner">
@@ -1864,7 +1868,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261225a" defer></script>
+<script src="upload.js?v=20261225b" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
