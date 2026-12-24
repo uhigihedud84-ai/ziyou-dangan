@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224n" />
+    <link rel="stylesheet" href="upload.css?v=20261224o" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1058,19 +1058,39 @@
       });
 
 
-      /* 书目走 GitHub 接口即时更新，文件走 Pages 要等部署几分钟：
-         刚传完的书 Pages 上还没有分片（404），改走仓库直链拉，
-         直链传完立刻有。拉不到再隔几秒重试一次。 */
-      window.__fetchPart = function(path){
-        var raw = "https://raw.githubusercontent.com/uhigihedud84-ai/ziyou-dangan/main/" + path;
-        var once = function(){
-          return fetch(path).then(function(r){ return r.ok ? r : fetch(raw); })
-            .catch(function(){ return fetch(raw); });
+      /* 文件拉取顺序：本站 Pages 同域（无代理最稳）→ jsDelivr 镜像
+         （国内可达，分片 8MB/直存书 ≤12MB 都在它 20MB 限制内）→
+         raw 直链最后（国内直连大概率打不开，只作有代理时的兜底）。
+         每条路只等响应头 10 秒，卡住就换下一条，不无限白屏。 */
+      window.__fetchPartSrc = function(path){
+        var enc = path.split("/").map(encodeURIComponent).join("/");
+        var sources = [
+          path,
+          "https://cdn.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
+          "https://raw.githubusercontent.com/uhigihedud84-ai/ziyou-dangan/main/" + enc
+        ];
+        var tryOne = function(url){
+          var ctrl = ("AbortController" in window) ? new AbortController() : null;
+          var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
+          return fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function(r){
+            if (timer) clearTimeout(timer);
+            if (!r.ok) throw new Error(r.status);
+            return { r: r, url: url };
+          }, function(e){ if (timer) clearTimeout(timer); throw e; });
         };
-        return once().then(function(r){
-          if (r.ok) return r;
-          return new Promise(function(res){ setTimeout(res, 3000); }).then(once);
+        var chain = function(list){
+          var p = Promise.reject(new Error("none"));
+          list.forEach(function(u){ p = p.catch(function(){ return tryOne(u); }); });
+          return p;
+        };
+        return chain(sources).catch(function(){
+          /* 都没拉到：可能刚上传 Pages 还没部署、镜像还没同步，等 3 秒再试前两条 */
+          return new Promise(function(res){ setTimeout(res, 3000); })
+            .then(function(){ return chain(sources.slice(0, 2)); });
         });
+      };
+      window.__fetchPart = function(path){
+        return window.__fetchPartSrc(path).then(function(x){ return x.r; });
       };
 
       /* ---------- EPUB 在线阅读（epub.js，点开才从 CDN 加载） ---------- */
@@ -1125,7 +1145,7 @@
             /* 旧分片存的 EPUB：逐片拉 base64 拼回再解码 */
             var base = path.replace(/\.b64$/, ""), t = "";
             var step = function(i){
-              return fetch(base + "." + i + ".b64").then(function(r){
+              return window.__fetchPart(base + "." + i + ".b64").then(function(r){
                 if (!r.ok) return t;
                 return r.text().then(function(ct){ t += ct.replace(/\s/g, ""); return step(i + 1); });
               });
@@ -1415,7 +1435,7 @@
   <script>
 document.addEventListener('click',async function(e){
  var a=e.target.closest('a[href$=".b64"],a[href^="pdf/up-"],a[href^="epub/up-"]'); if(!a) return; e.preventDefault();
- var orig=a.innerHTML; a.innerHTML='正在准备文件…'; var win=a.hasAttribute('download')?null:window.open('','_blank'); if(win)win.document.write('正在打开…');
+ var orig=a.innerHTML; a.innerHTML='正在准备文件…'; var win=a.hasAttribute('download')?null:window.open('','_blank'); if(win){win.document.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;padding:40px 24px;color:#333"><p id="m">正在打开书籍，网络慢时请稍等…</p><script>setTimeout(function(){document.getElementById("m").textContent="还在加载，网络有点慢；长时间没出来请返回重试，或点下载按钮存到设备看。"},25000)<\/script>');win.document.close();}
  try{
   var href=a.getAttribute('href');
   var base=href.replace(/\.b64$/,'');
@@ -1433,27 +1453,29 @@ document.addEventListener('click',async function(e){
    a.innerHTML=orig; return;
   }
   if(!/\.b64$/.test(href)){
-   /* 没分片的小书：Pages 没部署完时改走仓库直链 */
-   var r0=await window.__fetchPart(href); if(!r0.ok) throw new Error(r0.status);
-   var blob1=await r0.blob(); var url1=URL.createObjectURL(blob1);
+   /* 没分片的小书：先确认哪条路通。阅读直接跳那个地址让浏览器原生打开
+      （边下边看，苹果上 blob PDF 会白屏）；下载才拼 Blob 保文件名。 */
+   var got0=await window.__fetchPartSrc(href);
+   if(!a.hasAttribute('download')&&win&&/\.pdf$/i.test(href)){ try{got0.r.body&&got0.r.body.cancel();}catch(e){} win.location=got0.url; a.innerHTML=orig; return; }
+   var blob1=await got0.r.blob(); var url1=URL.createObjectURL(blob1);
    if(a.hasAttribute('download')){var l1=document.createElement('a');l1.href=url1;l1.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l1);l1.click();l1.remove();}
    else if(win)win.location=url1; else window.location=url1;
    if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
    a.innerHTML=orig; return;
   }
   var t=''; var got=false;
-  for(var i=1;i<=60;i++){ var r=await fetch(base+'.'+i+'.b64'); if(!r.ok) break; var ct=(await r.text()).replace(/\s/g,''); if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true; }
-  if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t=''; for(var p of parts){ var r2=await fetch(p); if(!r2.ok){ ok=false; break; } t+=(await r2.text()).trim(); } if(!ok){ t=(await (await fetch(href)).text()).trim(); } }
+  for(var i=1;i<=60;i++){ var r; try{ r=await window.__fetchPart(base+'.'+i+'.b64'); }catch(e){ break; } if(!r.ok) break; var ct=(await r.text()).replace(/\s/g,''); if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true; }
+  if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t=''; for(var p of parts){ var r2; try{ r2=await window.__fetchPart(p); }catch(e){ ok=false; break; } if(!r2.ok){ ok=false; break; } t+=(await r2.text()).trim(); } if(!ok){ t=(await (await window.__fetchPart(href)).text()).trim(); } }
   var dlName=a.getAttribute('download')||''; var mime=/\.epub$/i.test(dlName)?'application/epub+zip':'application/pdf'; var blob=await (await fetch('data:'+mime+';base64,'+t.replace(/\s/g,''))).blob();
   var url=URL.createObjectURL(blob);
   if(a.hasAttribute('download')){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();}
   else if(win)win.location=url; else window.location=url;
   if(a.hasAttribute('download')&&window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
- }catch(err){if(win)win.close();alert('文件加载失败，刚上传的书可能还在同步，稍等几分钟再试');}
+ }catch(err){if(win)win.close();alert('文件加载失败：网络没拉到这本书。刚上传的书等几分钟再试；老书多半是网络问题，换个网络或点下载按钮重试');}
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224n" defer></script>
+<script src="upload.js?v=20261224o" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

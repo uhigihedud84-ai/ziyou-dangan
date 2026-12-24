@@ -124,12 +124,26 @@
         /* API 拉不到（未登录每小时 60 次限额很容易撞满）时不能直接拿本地旧书目顶上，
            那样刚换的封面/刚传的书刷新就变回旧的。先走仓库直链（不限额、提交完即有），
            再退本站文件，最后才用本地缓存。 */
+        /* raw 国内直连大概率打不开，只给它 6 秒；jsDelivr 镜像国内可达，
+           本站 books.json 同域最稳但部署慢几分钟，放最后兜底。 */
+        var timed = function (url, ms) {
+          var ctrl = ("AbortController" in window) ? new AbortController() : null;
+          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+          var opts = { cache: "no-store" };
+          if (ctrl) opts.signal = ctrl.signal;
+          return fetch(url, opts).then(function (r) {
+            if (timer) clearTimeout(timer);
+            if (!r.ok) throw new Error(url + " " + r.status);
+            return r.json();
+          }, function (e) { if (timer) clearTimeout(timer); throw e; });
+        };
         var raw = "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH + "/books.json?t=" + Date.now();
-        return fetch(raw, { cache: "no-store" })
-          .then(function (r) { if (!r.ok) throw new Error("raw " + r.status); return r.json(); })
+        return timed(raw, 6000)
           .catch(function () {
-            return fetch("books.json?t=" + Date.now(), { cache: "no-store" })
-              .then(function (r) { if (!r.ok) throw new Error("books " + r.status); return r.json(); });
+            return timed("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/books.json?t=" + Date.now(), 10000);
+          })
+          .catch(function () {
+            return timed("books.json?t=" + Date.now(), 10000);
           })
           .then(function (list) {
             if (Array.isArray(list)) { catCache.list = list; catCache.etag = ""; writeBooksCache(list, ""); }
