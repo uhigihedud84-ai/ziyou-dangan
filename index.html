@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224f" />
+    <link rel="stylesheet" href="upload.css?v=20261224g" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -270,7 +270,7 @@
               <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
             </div>
             <div class="up-field">
-              <label for="upFile">PDF / EPUB 文件（可多选，每本最大 65 MB，一次最多 20 本）</label>
+              <label for="upFile">PDF / EPUB 文件（可多选，每本最大 130 MB，一次最多 20 本）</label>
               <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub" multiple />
             </div>
             <div class="up-field" id="upBatchBox" hidden>
@@ -873,7 +873,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224f" defer></script>
+<script src="upload.js?v=20261224g" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
