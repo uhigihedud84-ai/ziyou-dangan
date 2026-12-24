@@ -1,5 +1,5 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v1";
+var CACHE = "ziyou-dangan-v2";
 var SHELL = [
   "./",
   "./index.html",
@@ -7,7 +7,7 @@ var SHELL = [
   "./icon.svg",
   "./icon-maskable.svg",
   "./upload.css?v=20261223e",
-  "./upload.js?v=20261223e"
+  "./upload.js?v=20261224a"
 ];
 
 self.addEventListener("install", function (e) {
@@ -35,17 +35,24 @@ self.addEventListener("fetch", function (e) {
   if (url.hostname === "api.github.com") return;
   if (url.origin !== self.location.origin) return;
 
-  /* pages + book list: network first so new/deleted books show at once */
-  if (req.mode === "navigate" || url.pathname.endsWith("books.json")) {
+  /* pages + book list + code: network first so fixes/new books show at once.
+     upload.js 以前走 cache-first，手机会一直跑旧版代码（换封面修复到不了），
+     所以 .js/.css 也改 network-first，断网才退回缓存。 */
+  if (req.mode === "navigate" || url.pathname.endsWith("books.json") ||
+      url.pathname.endsWith(".js") || url.pathname.endsWith(".css")) {
     e.respondWith(
-      fetch(req).then(function (res) {
-        if (req.mode === "navigate" && res.ok) {
+      fetch(req, { cache: "no-store" }).then(function (res) {
+        if (res.ok && req.mode === "navigate") {
           var copy = res.clone();
           caches.open(CACHE).then(function (c) { c.put("./index.html", copy); });
+        } else if (res.ok && !url.pathname.endsWith("books.json")) {
+          var copy2 = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy2); });
         }
         return res;
       }).catch(function () {
-        return caches.match("./index.html");
+        if (req.mode === "navigate") return caches.match("./index.html");
+        return caches.match(req, { ignoreSearch: true });
       })
     );
     return;

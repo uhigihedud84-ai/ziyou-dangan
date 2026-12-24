@@ -208,6 +208,42 @@
     if (res.status === 422) return what + "失败：文件可能已存在或太大了。";
     return what + "失败（" + res.status + "）：" + ((res.data && res.data.message) || "未知错误");
   }
+  /* 读取 books.json 全文 + sha。
+     books.json 已超过 1 MB：Contents API 的普通 JSON 响应对 >1 MB 文件只给
+     encoding:"none"、content 为空（2026-12-24 实测 1,121,125 字节），
+     以前靠 res.data.content 解析书目，换封面/删除/加书都会在这里失败，
+     乐观显示的新封面随即被换回旧的，看起来就是“换了还是旧画面”。
+     改法：sha 从元数据响应取（大文件也有 sha），全文用 raw 媒体类型取，
+     raw 不受 1 MB 上限。 */
+  function fetchBooks(token) {
+    return gh(token, "books.json").then(function (meta) {
+      if (meta.status === 404) return { list: [], sha: null, missing: true };
+      if (!meta.ok || !meta.data || !meta.data.sha) throw new Error(ghErr(meta, "读取书目"));
+      var sha = meta.data.sha;
+      /* 小文件时元数据里就有 base64 全文，直接用，省一次请求 */
+      if (meta.data.content) {
+        var list0;
+        try { list0 = JSON.parse(b64ToUtf8(meta.data.content)); } catch (e) { list0 = []; }
+        return { list: Array.isArray(list0) ? list0 : [], sha: sha };
+      }
+      return fetch("https://api.github.com/repos/" + OWNER + "/" + REPO +
+                   "/contents/books.json?ref=" + BRANCH + "&t=" + Date.now(), {
+        cache: "no-store",
+        headers: {
+          "Authorization": "Bearer " + token,
+          "Accept": "application/vnd.github.raw+json",
+          "X-GitHub-Api-Version": "2022-11-28"
+        }
+      }).then(function (r) {
+        if (!r.ok) throw new Error("读取书目失败（" + r.status + "），检查网络后重试。");
+        return r.text();
+      }).then(function (text) {
+        var list;
+        try { list = JSON.parse(text); } catch (e) { throw new Error("书目文件读出来不是完整 JSON，稍后重试。"); }
+        return { list: Array.isArray(list) ? list : [], sha: sha };
+      });
+    });
+  }
 
   /* ---------- 用 PDF 第一页做封面（失败就用文字封面） ---------- */
   function loadPdfJs() {
@@ -324,15 +360,8 @@
   });
 
   function addToCatalogue(token, entry, attempt) {
-    return gh(token, "books.json").then(function (res) {
-      var list = [], sha = null;
-      if (res.ok && res.data && res.data.content) {
-        sha = res.data.sha;
-        try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
-        if (!Array.isArray(list)) list = [];
-      } else if (res.status !== 404) {
-        throw new Error(ghErr(res, "读取书目"));
-      }
+    return fetchBooks(token).then(function (res) {
+      var list = res.list, sha = res.sha;
       if (!list.some(function (b) { return b.id === entry.id; })) list.push(entry);
       var body = {
         message: "书目添加《" + entry.title + "》",
@@ -413,11 +442,8 @@
       }
     }
     function removeFromCatalogue(attempt) {
-      return gh(token, "books.json").then(function (res) {
-        if (!res.ok || !res.data || !res.data.content) throw new Error(ghErr(res, "读取书目"));
-        var list;
-        try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
-        if (!Array.isArray(list)) list = [];
+      return fetchBooks(token).then(function (res) {
+        var list = res.list;
         entry = list.filter(function (b) { return b.id === id; })[0] || null;
         if (!entry) {
           /* 半删状态：上次书目已删、PDF 没删掉，页面靠本机记录还显示着。
@@ -429,7 +455,7 @@
         var rest = list.filter(function (b) { return b.id !== id; });
         return gh(token, "books.json", {
           method: "PUT",
-          body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest, null, 2)), sha: res.data.sha, branch: BRANCH }
+          body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest, null, 2)), sha: res.sha, branch: BRANCH }
         }).then(function (put) {
           if (put.ok) { hideLocally(); return put; }
           if ((put.status === 409 || put.status === 422) && attempt < 2) return removeFromCatalogue(attempt + 1);
@@ -515,18 +541,15 @@
     return viaImage();
   }
   function saveCover(token, id, dataUrl, attempt, pre) {
-    return (pre || gh(token, "books.json")).then(function (res) {
-      if (!res.ok || !res.data || !res.data.content) throw new Error(ghErr(res, "读取书目"));
-      var list;
-      try { list = JSON.parse(b64ToUtf8(res.data.content)); } catch (e) { list = []; }
-      if (!Array.isArray(list)) list = [];
+    return (pre || fetchBooks(token)).then(function (res) {
+      var list = res.list;
       var entry = list.filter(function (b) { return b.id === id; })[0] || null;
       if (!entry || !isUploaded(entry)) throw new Error("这本书不在你上传的书目里，换不了封面（站里原有的书不能改）。");
       entry.coverImg = dataUrl;
       entry.coverAlt = "《" + entry.title + "》封面";
       return gh(token, "books.json", {
         method: "PUT",
-        body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list)), sha: res.data.sha, branch: BRANCH }
+        body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list)), sha: res.sha, branch: BRANCH }
       }).then(function (put) {
         if (put.ok) return entry;
         if ((put.status === 409 || put.status === 422) && attempt < 2) return saveCover(token, id, dataUrl, attempt + 1);
@@ -548,7 +571,7 @@
     var cur0 = Z ? Z.BOOKS.filter(function (b) { return b.id === id; })[0] : null;
     var oldCover = cur0 ? (cur0.coverImg || "") : "";
     /* 压缩图片的同时并行读取书目，省一次等待 */
-    var catalogue = gh(token, "books.json");
+    var catalogue = fetchBooks(token);
     catalogue.catch(function () {});
     compressImage(file).then(function (dataUrl) {
       /* 先立刻显示新封面，保存放到后台，体感不用等网络 */
@@ -562,6 +585,9 @@
       setDelStatus("新封面已显示，正在保存…", "");
       return saveCover(token, id, dataUrl, 0, catalogue).then(function (entry) { return entry; });
     }).then(function (entry) {
+      /* 保存成功后强制重拉最新书目核对，确认服务器上已是新封面再报成功 */
+      loadExtraBooks();
+      refreshMyBooks();
       if (!detailView.hidden && location.hash && Z) Z.openBook(decodeURIComponent(location.hash.slice(1)));
       setDelStatus("封面换好了！《" + entry.title + "》首页立刻就是新封面。", "ok");
     }).catch(function (err) {
