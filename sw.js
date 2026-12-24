@@ -1,13 +1,13 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v18";
+var CACHE = "ziyou-dangan-v19";
 var SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-maskable.svg",
-  "./upload.css?v=20261224q",
-  "./upload.js?v=20261224q"
+  "./upload.css?v=20261224r",
+  "./upload.js?v=20261224r"
 ];
 
 self.addEventListener("install", function (e) {
@@ -34,29 +34,40 @@ self.addEventListener("fetch", function (e) {
   /* GitHub API (book list / upload) always live, never cached */
   if (url.hostname === "api.github.com") return;
   if (url.origin !== self.location.origin) return;
+  /* 书文件不经 SW：cache-first 会在后台把整本书再下一遍抢带宽，
+     大文件塞缓存还挤配额；Range 请求的 206 响应也不能进缓存。 */
+  if (/\/(pdf|epub)\//.test(url.pathname) || /\.(pdf|epub|b64)$/.test(url.pathname)) return;
 
-  /* pages + book list + code: network first so fixes/new books show at once.
-     upload.js 以前走 cache-first，手机会一直跑旧版代码（换封面修复到不了），
-     所以 .js/.css 也改 network-first，断网才退回缓存。 */
-  if (req.mode === "navigate" || url.pathname.endsWith("books.json") ||
-      url.pathname.endsWith(".js") || url.pathname.endsWith(".css")) {
+  var withTimeout = function (ms) {
+    return Promise.race([
+      fetch(req, { cache: "no-store" }),
+      new Promise(function (_, reject) { setTimeout(function () { reject(new Error("timeout")); }, ms); })
+    ]);
+  };
+
+  /* 页面：网络优先但最多等 4 秒，慢/卡就先给缓存页（刷新不白屏干等），
+     书目由页面自己后台拉最新。代码同理，超时退缓存。 */
+  if (req.mode === "navigate" || url.pathname.endsWith(".js") || url.pathname.endsWith(".css")) {
     e.respondWith(
-      fetch(req, { cache: "no-store" }).then(function (res) {
-        if (res.ok && req.mode === "navigate") {
+      withTimeout(req.mode === "navigate" ? 4000 : 6000).then(function (res) {
+        if (res.ok) {
           var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put("./index.html", copy); });
-        } else if (res.ok && !url.pathname.endsWith("books.json")) {
-          var copy2 = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy2); });
+          caches.open(CACHE).then(function (c) {
+            c.put(req.mode === "navigate" ? "./index.html" : req, copy);
+          }).catch(function () {});
         }
         return res;
       }).catch(function () {
         if (req.mode === "navigate") return caches.match("./index.html");
-        return caches.match(req, { ignoreSearch: true });
+        return caches.match(req, { ignoreSearch: true }).then(function (hit) {
+          return hit || fetch(req);
+        });
       })
     );
     return;
   }
+  /* books.json 直连网络不缓存，旧书目不能从 SW 里冒出来 */
+  if (url.pathname.endsWith("books.json")) return;
 
   /* static assets: cache first, refresh in background */
   e.respondWith(
@@ -64,7 +75,7 @@ self.addEventListener("fetch", function (e) {
       var net = fetch(req).then(function (res) {
         if (res.ok) {
           var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+          caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
         }
         return res;
       }).catch(function () { return hit; });

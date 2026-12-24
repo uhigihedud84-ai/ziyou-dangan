@@ -107,10 +107,26 @@
   var bootCache = readBooksCache();
   var catCache = { etag: (bootCache && bootCache.etag) || "", list: bootCache ? bootCache.list : null };
   function fetchCatalogue() {
+    /* 书目必须拉到最新：GitHub API 是权威源（提交完立刻有），但未登录限额
+       60次/小时很容易撞满、国内直连还可能卡住，所以给它 6 秒超时；
+       API 不行时多路镜像一起拉、等齐（最多 7 秒）选条数最多的那份——
+       镜像/Pages 的 books.json 有 CDN 缓存、部署延迟，先到的常常是旧书目，
+       旧版谁先到用谁还会把旧书目写回本地缓存，新传的书刷新怎么都不出来。 */
+    var timedJson = function (url, ms, headers) {
+      var ctrl = ("AbortController" in window) ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+      var opts = { cache: "no-store" };
+      if (headers) opts.headers = headers;
+      if (ctrl) opts.signal = ctrl.signal;
+      return fetch(url, opts).then(function (r) {
+        if (timer) clearTimeout(timer);
+        return r;
+      }, function (e) { if (timer) clearTimeout(timer); throw e; });
+    };
     var api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/books.json?ref=" + BRANCH;
     var headers = { "Accept": "application/vnd.github.raw+json" };
     if (catCache.etag && catCache.list) headers["If-None-Match"] = catCache.etag;
-    return fetch(api, { cache: "no-store", headers: headers })
+    return timedJson(api, 6000, headers)
       .then(function (r) {
         if (r.status === 304 && catCache.list) return catCache.list;
         if (!r.ok) throw new Error("api " + r.status);
@@ -121,23 +137,6 @@
         });
       })
       .catch(function () {
-        /* API 拉不到（未登录每小时 60 次限额很容易撞满）时不能直接拿本地旧书目顶上，
-           那样刚换的封面/刚传的书刷新就变回旧的。先走仓库直链（不限额、提交完即有），
-           再退本站文件，最后才用本地缓存。 */
-        /* raw 国内直连大概率打不开，只给它 6 秒；jsDelivr 镜像国内可达，
-           本站 books.json 同域最稳但部署慢几分钟，放最后兜底。 */
-        var timed = function (url, ms) {
-          var ctrl = ("AbortController" in window) ? new AbortController() : null;
-          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
-          var opts = { cache: "no-store" };
-          if (ctrl) opts.signal = ctrl.signal;
-          return fetch(url, opts).then(function (r) {
-            if (timer) clearTimeout(timer);
-            if (!r.ok) throw new Error(url + " " + r.status);
-            return r.json();
-          }, function (e) { if (timer) clearTimeout(timer); throw e; });
-        };
-        /* 多路竞速，谁先回用谁（旧版先等 raw 6 秒，国内无代理白等） */
         var t0 = Date.now();
         var urls = [
           "books.json?t=" + t0,
@@ -147,21 +146,33 @@
           "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH + "/books.json?t=" + t0
         ];
         return new Promise(function (resolve, reject) {
-          var fails = 0, done = false;
+          var results = [], settled = 0, finished = false;
+          var finish = function () {
+            if (finished) return;
+            finished = true;
+            if (!results.length) { reject(new Error("catalogue race failed")); return; }
+            /* 选条数最多的（最新）；并列时先到的优先 */
+            results.sort(function (a, b) { return b.length - a.length; });
+            resolve(results[0]);
+          };
+          var hardTimer = setTimeout(finish, 7000);
           urls.forEach(function (u, i) {
             setTimeout(function () {
-              if (done) return;
-              timed(u, 9000).then(function (list) {
-                if (!done && Array.isArray(list)) { done = true; resolve(list); }
-                else if (++fails >= urls.length && !done) reject(new Error("catalogue race failed"));
-              }, function () {
-                if (++fails >= urls.length && !done) reject(new Error("catalogue race failed"));
+              timedJson(u, 8000).then(function (r) {
+                if (!r.ok) throw new Error(u + " " + r.status);
+                return r.json();
+              }).then(function (list) {
+                if (Array.isArray(list)) results.push(list);
+              }).catch(function () {}).then(function () {
+                if (++settled >= urls.length) { clearTimeout(hardTimer); finish(); }
               });
-            }, i * 600);
+            }, i * 300);
           });
         })
           .then(function (list) {
-            if (Array.isArray(list)) { catCache.list = list; catCache.etag = ""; writeBooksCache(list, ""); }
+            /* 镜像可能比本地缓存还旧：条数更少就不覆盖缓存、也不回退显示 */
+            if (catCache.list && list.length < catCache.list.length) return catCache.list;
+            catCache.list = list; catCache.etag = ""; writeBooksCache(list, "");
             return list;
           })
           .catch(function () {
@@ -200,8 +211,8 @@
   var lastLoadAt = 0;
   function loadExtraBooks(force) {
     if (!Z) return;
-    /* 切标签/回页面别每次都拉书目：45 秒内只拉一次（ETag 命中时本来也便宜） */
-    if (!force && Date.now() - lastLoadAt < 45000) return;
+    /* 切标签/回页面别每次都拉书目：10 秒内只拉一次；刷新页面必拉最新 */
+    if (!force && Date.now() - lastLoadAt < 10000) return;
     lastLoadAt = Date.now();
     fetchCatalogue()
       .then(function (serverList) {
@@ -232,7 +243,14 @@
         Z.renderList();
         if (location.hash && location.hash.length > 1) Z.openBook(location.hash.slice(1));
       })
-      .catch(function () { /* 书目读取失败时静默，保留内置书 */ });
+      .catch(function () {
+        /* 拉失败别等下次刷新：8 秒后自动再拉一次（只重试一轮） */
+        lastLoadAt = 0;
+        if (!loadExtraBooks._retried) {
+          loadExtraBooks._retried = true;
+          setTimeout(function () { loadExtraBooks(true); }, 8000);
+        }
+      });
   }
   loadExtraBooks();
   /* 回到页面/切回标签时再核对一次最新书目 */

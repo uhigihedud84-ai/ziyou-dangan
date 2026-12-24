@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224q" />
+    <link rel="stylesheet" href="upload.css?v=20261224r" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1124,7 +1124,7 @@
             var launch = function(i){
               if (settled || i >= sources.length) return;
               started++;
-              var st = { best: 0 };
+              var st = state;
               attempt(sources[i], st).then(function(x){
                 if (settled) return;
                 settled = true;
@@ -1137,9 +1137,12 @@
               });
               ctrls.push(st.ctrl);
             };
-            launch(0); launch(1); launch(2);
-            setTimeout(function(){ if (!settled && started < 5) { launch(started); launch(started); } }, 2500);
-            setTimeout(function(){ if (!settled) { while (started < sources.length) launch(started); } }, 6000);
+            /* 先只开本站+statically 两路：多路同时下大文件在慢网下互相抢带宽，
+               反而谁都下不完。4 秒还没进展再加路，失败也自动补路（见上面 catch）。 */
+            launch(0); launch(1);
+            setTimeout(function(){ if (!settled && state.best === 0 && started < sources.length) launch(started); }, 4000);
+            setTimeout(function(){ if (!settled && started < sources.length) launch(started); }, 10000);
+            setTimeout(function(){ if (!settled) { while (started < sources.length) launch(started); } }, 20000);
             setTimeout(function(){
               if (!settled){ settled = true; ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} }); reject(new Error("timeout")); }
             }, 150000);
@@ -1302,33 +1305,14 @@
         var path = book.pdf || book.readUrl || "";
         var orig = btn ? btn.innerHTML : "";
         var setLabel = function(t){ if (btn) btn.innerHTML = t; };
-        var win = null;
-        try { win = window.open("", "_blank"); } catch (e) {}
-        if (win){
-          try {
-            win.document.write('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">' +
-              '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-              '<title>' + esc(book.title) + '</title></head>' +
-              '<body style="font-family:sans-serif;padding:32px 20px;color:#333;text-align:center">' +
-              '<p>正在打开《' + esc(book.title) + '》…</p>' +
-              '<p style="color:#888;font-size:14px">网络慢时要等一会儿；长时间没出来请返回重试，或点下载按钮存到设备看。</p>' +
-              '</body></html>');
-            win.document.close();
-          } catch (e) {}
-        }
-        var go = function(url){
-          if (btn) btn.innerHTML = orig;
-          if (win && !win.closed) win.location = url;
-          else window.location = url;
-        };
         var fail = function(){
           if (btn) btn.innerHTML = orig;
-          if (win && !win.closed) win.close();
           alert("文件加载失败：网络没拉到这本书。刚上传的书等几分钟再试；老书多半是网络问题，换个网络重试，或点下载按钮存到设备看。");
         };
-        if (/^https?:\/\//i.test(path)){ go(path); return; }
+        if (/^https?:\/\//i.test(path)){ window.open(path, "_blank") || (window.location = path); return; }
         if (/\.b64$/.test(path) && book.partRaw && book.parts){
-          /* 分片大书：多路竞速逐片拉，按钮显示百分比，拼好打开 PDF */
+          /* 分片大书：竞速逐片拉，按钮显示百分比，拼好在本页打开 PDF（返回回详情）。
+             blob 在新窗口打开在安卓/苹果上常白屏，所以不用新窗口。 */
           var baseR = path.replace(/\.b64$/, ""), nR = book.parts;
           var bufs = new Array(nR), doneParts = 0, nx = 0;
           setLabel("正在准备 0%");
@@ -1344,12 +1328,13 @@
             });
           };
           Promise.all([worker(), worker()]).then(function(){
-            go(URL.createObjectURL(new Blob(bufs, { type: "application/pdf" })));
+            if (btn) btn.innerHTML = orig;
+            window.location = URL.createObjectURL(new Blob(bufs, { type: "application/pdf" }));
           }, fail);
           return;
         }
         if (/\.b64$/.test(path)){
-          /* 旧分片（内置书等）：竞速拉回解码后打开 PDF */
+          /* 旧分片（内置书等）：竞速拉回解码后在本页打开 PDF */
           setLabel("正在准备…");
           window.__fetchBytes(path, function(got, total){
             if (total) setLabel("正在准备 " + Math.round(got / total * 100) + "%");
@@ -1358,23 +1343,17 @@
             if (path.indexOf("up-artvasari") >= 0) t = t.split("").reverse().join("");
             var bin = atob(t), out = new Uint8Array(bin.length);
             for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-            go(URL.createObjectURL(new Blob([out], { type: "application/pdf" })));
+            if (btn) btn.innerHTML = orig;
+            window.location = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
           }, fail);
           return;
         }
-        /* 直存书：探最快源直接打开 PDF 地址（边下边看）；探不到就竞速整本拉回打开 */
-        setLabel("正在找最快的路…");
-        window.__probeSource(path).then(function(url){
-          go(url);
-        }, function(){
-          window.__fetchBytes(path, function(got, total){
-            if (total) setLabel("正在准备 " + Math.round(got / total * 100) + "%");
-          }).then(function(x){
-            go(URL.createObjectURL(new Blob([x.buf], { type: "application/pdf" })));
-          }, fail);
-        });
+        /* 直存书：直接打开本站 PDF 本身（原来的形式，浏览器边下边看）。
+           不再先探路选镜像：探路只测响应头，镜像在国内常是头通、正文卡，
+           选过去反而打不开；占位新页在桌面 APP 里也容易白屏。 */
+        var abs = new URL(path, location.href).href;
+        if (!window.open(abs, "_blank")) window.location = abs;
       }
-
 
 
       /* ---------- 主题颜色：标准白/黑 + 极光3种 ---------- */
@@ -1686,24 +1665,34 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224q" defer></script>
+<script src="upload.js?v=20261224r" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function(){
       navigator.serviceWorker.register("sw.js").then(function(reg){
-        reg.update().catch(function(){});
+        /* 更新检查每小时最多一次，免得 CDN 新旧交替时反复弹「有新版」 */
+        try {
+          var lastUp = +localStorage.getItem("ziyou_sw_update_ts") || 0;
+          if (Date.now() - lastUp > 3600000) {
+            localStorage.setItem("ziyou_sw_update_ts", String(Date.now()));
+            reg.update().catch(function(){});
+          }
+        } catch (e) { reg.update().catch(function(){}); }
         reg.addEventListener("updatefound", function(){
           var nw = reg.installing;
           if (!nw) return;
           nw.addEventListener("statechange", function(){
             /* 已有旧版在跑、新版装好：提示刷新，别让手机一直跑旧代码 */
             if (nw.state === "installed" && navigator.serviceWorker.controller){
+              try { if (sessionStorage.getItem("ziyou_update_bar_shown")) return;
+                    sessionStorage.setItem("ziyou_update_bar_shown", "1"); } catch (e) {}
               var bar = document.createElement("button");
               bar.textContent = "有新版，点此刷新";
               bar.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));z-index:99;padding:12px 22px;border:0;border-radius:999px;background:#0f766e;color:#fff;font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.3)";
               bar.addEventListener("click", function(){ location.reload(); });
               document.body.appendChild(bar);
+              setTimeout(function(){ bar.remove(); }, 15000);
             }
           });
         });
