@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   var OWNER = "uhigihedud84-ai", REPO = "ziyou-dangan", BRANCH = "main";
-  var MAX_MB = 20;
+  var MAX_MB = 65;
   var Z = window.__ziyou || null;
 
   function $(id) { return document.getElementById(id); }
@@ -222,7 +222,7 @@
     });
   }
   /* 大文件上传走 XHR：能报真实进度；base64 用 FileReader 原生转，
-     比 JS 逐段拼字符串快得多（20MB 文件尤其明显）。 */
+     比 JS 逐段拼字符串快得多（大文件尤其明显）。 */
   function bufToB64Fast(buf) {
     return new Promise(function (resolve, reject) {
       var fr = new FileReader();
@@ -251,7 +251,7 @@
       };
       xhr.onerror = function () { resolve({ status: 0, ok: false, data: { message: "网络中断" } }); };
       /* 大文件慢网也给足时间，但别无限挂着没提示 */
-      xhr.timeout = 600000;
+      xhr.timeout = 1800000; /* 65MB 分片后单片约8MB，慢网也给足30分钟 */
       xhr.ontimeout = function () { resolve({ status: 0, ok: false, data: { message: "上传超时，检查网络后重试" } }); };
       xhr.send(JSON.stringify(bodyObj));
     });
@@ -440,15 +440,43 @@
       var fmt = isEpub ? "epub" : "pdf";
       var fmtLabel = isEpub ? "EPUB" : "PDF";
       var stamp = makeStamp();
-      var fname = "up-" + stamp + "." + fmt;
+      /* 大文件分片存 .b64：65MB 整文件 base64 后约87MB，一次 PUT 会被 GitHub 接口拒。
+         超过12MB 切成每片6MB（6MB是3的倍数，base64拼接无填充问题），
+         存 pdf/up-xxx.1.b64、.2.b64…，书目 pdf 指向 pdf/up-xxx.b64，
+         下载/阅读时站内自动拼回（index.html 已有拼片逻辑）。 */
+      var CHUNK = 6 * 1024 * 1024;
+      var parts = buf.byteLength > 12 * 1024 * 1024 ? Math.ceil(buf.byteLength / CHUNK) : 0;
+      var fname = "up-" + stamp + (parts ? ".b64" : "." + fmt);
       var path = (isEpub ? "epub/" : "pdf/") + fname;
       /* 生成封面和上传文件并行 */
       var coverP = isEpub ? epubCover(buf) : coverAndPages(buf);
-      var uploadP = bufToB64Fast(buf).then(function (b64) {
-        return ghUpload(token, path,
-          { message: "上传《" + title + "》" + fmtLabel, content: b64, branch: BRANCH },
-          onProgress);
-      });
+      var uploadP;
+      if (!parts) {
+        uploadP = bufToB64Fast(buf).then(function (b64) {
+          return ghUpload(token, path,
+            { message: "上传《" + title + "》" + fmtLabel, content: b64, branch: BRANCH },
+            onProgress);
+        });
+      } else {
+        uploadP = (function () {
+          var chain = Promise.resolve({ ok: true, status: 201, data: {} });
+          for (var i = 0; i < parts; i++) {
+            (function (idx) {
+              chain = chain.then(function (prev) {
+                if (!prev.ok) return prev;
+                return bufToB64Fast(buf.slice(idx * CHUNK, Math.min(buf.byteLength, (idx + 1) * CHUNK)))
+                  .then(function (chunkB64) {
+                    return ghUpload(token, path.replace(/\.b64$/, "." + (idx + 1) + ".b64"),
+                      { message: "上传《" + title + "》" + fmtLabel + " 分片" + (idx + 1) + "/" + parts,
+                        content: btoa(chunkB64), branch: BRANCH },
+                      function (pct) { if (onProgress) onProgress(Math.round((idx + pct / 100) / parts * 100)); });
+                  });
+              });
+            })(i);
+          }
+          return chain;
+        })();
+      }
       return Promise.all([coverP, uploadP]).then(function (both) {
         var cp = both[0], res = both[1];
         if (!res.ok) throw new Error(ghErr(res, "上传 " + fmtLabel));
@@ -475,6 +503,7 @@
           sourceLabel: "自由档案",
           keywords: title + " " + author
         };
+        if (parts) entry.parts = parts;
         if (cp.cover) entry.coverImg = cp.cover;
         return entry;
       });
@@ -947,15 +976,31 @@
       });
     }
     removeFromCatalogue(0).then(function () {
-      /* 书目已删（页面上已消失），再删文件（sha 已并行预取） */
-      return (fileMetaP || gh(token, entry.pdf)).then(function (res) {
-        if (res.status === 404) return { ok: true, gone: true };
-        if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找文件"));
-        return gh(token, entry.pdf, {
-          method: "DELETE",
-          body: { message: "删除《" + entry.title + "》文件", sha: res.data.sha, branch: BRANCH }
+      /* 书目已删（页面上已消失），再删文件（sha 已并行预取）。
+         分片书逐片删（entry.parts），普通书删单个文件。 */
+      function delOne(p, metaP) {
+        return (metaP || gh(token, p)).then(function (res) {
+          if (res.status === 404) return { ok: true, gone: true };
+          if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找文件"));
+          return gh(token, p, {
+            method: "DELETE",
+            body: { message: "删除《" + entry.title + "》文件", sha: res.data.sha, branch: BRANCH }
+          });
         });
-      });
+      }
+      if (entry.parts && entry.parts > 0 && /\.b64$/.test(entry.pdf || "")) {
+        var chain = Promise.resolve({ ok: true });
+        for (var i = 1; i <= entry.parts; i++) {
+          (function (idx) {
+            chain = chain.then(function (prev) {
+              if (!prev.ok) return prev;
+              return delOne(entry.pdf.replace(/\.b64$/, "." + idx + ".b64"), null);
+            });
+          })(i);
+        }
+        return chain;
+      }
+      return delOne(entry.pdf, fileMetaP);
     }).then(function (del) {
       if (!del.ok) throw new Error(ghErr(del, "删除文件") + "（书目已删，网站上看不到了；文件还留在仓库里，不影响网站）");
       setDelStatus("已删除《" + entry.title + "》，刷新首页立刻就看不到了。", "ok");

@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224d" />
+    <link rel="stylesheet" href="upload.css?v=20261224e" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -270,7 +270,7 @@
               <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
             </div>
             <div class="up-field">
-              <label for="upFile">PDF / EPUB 文件（可多选，每本最大 20 MB，一次最多 20 本）</label>
+              <label for="upFile">PDF / EPUB 文件（可多选，每本最大 65 MB，一次最多 20 本）</label>
               <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub" multiple />
             </div>
             <div class="up-field" id="upBatchBox" hidden>
@@ -775,6 +775,20 @@
           : loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js")
               .then(function(){ return loadScript("https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"); });
         libs.then(function(){
+          if (/\.b64$/.test(path)) {
+            /* 分片存的 EPUB：逐片拉 base64 拼回再解码 */
+            var base = path.replace(/\.b64$/, ""), t = "";
+            var step = function(i){
+              return fetch(base + "." + i + ".b64").then(function(r){
+                if (!r.ok) return t;
+                return r.text().then(function(ct){ t += ct.replace(/\s/g, ""); return step(i + 1); });
+              });
+            };
+            return step(1).then(function(all){
+              if (!all) throw new Error("no shards");
+              return fetch("data:application/epub+zip;base64," + all).then(function(r){ return r.arrayBuffer(); });
+            });
+          }
           return fetch(path).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
         }).then(function(buf){
           view.innerHTML = "";
@@ -813,22 +827,22 @@
   <script>
 document.addEventListener('click',async function(e){
  var a=e.target.closest('a[href$=".b64"]'); if(!a) return; e.preventDefault();
- var orig=a.innerHTML; a.innerHTML='正在准备 PDF…'; var win=a.hasAttribute('download')?null:window.open('','_blank'); if(win)win.document.write('正在打开 PDF…');
+ var orig=a.innerHTML; a.innerHTML='正在准备文件…'; var win=a.hasAttribute('download')?null:window.open('','_blank'); if(win)win.document.write('正在打开…');
  try{
   var href=a.getAttribute('href');
   var base=href.replace(/\.b64$/,'');
   var t=''; var got=false;
   for(var i=1;i<=60;i++){ var r=await fetch(base+'.'+i+'.b64'); if(!r.ok) break; var ct=(await r.text()).replace(/\s/g,''); if(base.endsWith('up-artvasari')) ct=ct.split('').reverse().join(''); t+=ct; got=true; }
   if(!got){ var parts=[base+'a.b64',base+'b.b64']; var ok=true; t=''; for(var p of parts){ var r2=await fetch(p); if(!r2.ok){ ok=false; break; } t+=(await r2.text()).trim(); } if(!ok){ t=(await (await fetch(href)).text()).trim(); } }
-  var blob=await (await fetch('data:application/pdf;base64,'+t.replace(/\s/g,''))).blob();
+  var dlName=a.getAttribute('download')||''; var mime=/\.epub$/i.test(dlName)?'application/epub+zip':'application/pdf'; var blob=await (await fetch('data:'+mime+';base64,'+t.replace(/\s/g,''))).blob();
   var url=URL.createObjectURL(blob);
   if(a.hasAttribute('download')){var l=document.createElement('a');l.href=url;l.download=a.getAttribute('download')||'book.pdf';document.body.appendChild(l);l.click();l.remove();}
   else if(win)win.location=url; else window.location=url;
- }catch(err){if(win)win.close();alert('PDF 加载失败，请重试');}
+ }catch(err){if(win)win.close();alert('文件加载失败，请重试');}
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224d" defer></script>
+<script src="upload.js?v=20261224e" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
