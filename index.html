@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261224u" />
+    <link rel="stylesheet" href="upload.css?v=20261224v" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -702,25 +702,36 @@
         bindCards(gridEl);
         var rest = found.slice(30), pos = 0;
         var appendChunk = function(){
-          if (token !== renderList._token || pos >= rest.length) return;
+          if (token !== renderList._token || pos >= rest.length) return false;
           var chunk = rest.slice(pos, pos + 30);
           var tmp = document.createElement("div");
           tmp.innerHTML = chunk.map(function(b, i){ return cardHTML(b, 30 + pos + i); }).join("");
           bindCards(tmp);
           while (tmp.firstChild) gridEl.appendChild(tmp.firstChild);
           pos += chunk.length;
-          if (pos < rest.length) schedule();
+          return pos < rest.length;
         };
         var schedule = function(){
-          if (window.requestIdleCallback) requestIdleCallback(appendChunk, { timeout: 800 });
-          else setTimeout(appendChunk, 50);
+          var step = function(){ if (appendChunk()) schedule(); };
+          if (window.requestIdleCallback) requestIdleCallback(step, { timeout: 800 });
+          else setTimeout(step, 50);
+        };
+        /* 返回首页恢复滚动前，把还没分批补上的书一次补齐，
+           列表高度够了才不会把滚动位置钳到上面 */
+        renderList._flush = function(){
+          if (token !== renderList._token) return;
+          while (appendChunk()) {}
         };
         if (rest.length) schedule();
       }
       function bindCards(root){
         var nodes = root.querySelectorAll(".card");
         for (var i = 0; i < nodes.length; i++){
-          nodes[i].addEventListener("click", function(){ openBook(this.getAttribute("data-id")); });
+          nodes[i].addEventListener("click", function(){
+            var id = this.getAttribute("data-id");
+            if (navView === "home" || navView === "library"){ viewAnchor[navView] = id; saveViewScroll(); }
+            openBook(id);
+          });
         }
       }
 
@@ -745,6 +756,47 @@
       var navDepth = 0, navView = "home", navBookId = null;
       var themeOpen = false;
       var homeScrollY = 0, pendingHomeAction = null;
+      /* 返回丢滚动位置修复：关掉浏览器自动滚动恢复（它会在 popstate 后
+         把手动恢复的位置覆盖回顶部），改由我们按视图保存、返回时恢复。
+         恢复分几次时机重试（立即/下一帧/60ms/300ms），等列表高度长够；
+         用户一摸屏幕就取消重试，不跟用户抢。 */
+      try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
+      var viewScrollY = { home: 0, library: 0, history: 0 };
+      var viewAnchor = { home: null, library: null, history: null };
+      var restoreToken = 0, restoreUntil = 0;
+      function saveViewScroll(){
+        if (Object.prototype.hasOwnProperty.call(viewScrollY, navView)){
+          viewScrollY[navView] = window.scrollY || 0;
+          if (navView === "home") homeScrollY = viewScrollY.home;
+        }
+      }
+      function cancelRestore(){ restoreToken++; restoreUntil = 0; }
+      window.addEventListener("touchstart", cancelRestore, { passive: true });
+      window.addEventListener("wheel", cancelRestore, { passive: true });
+      window.addEventListener("scroll", function(){
+        if (Date.now() < restoreUntil) return;
+        saveViewScroll();
+      }, { passive: true });
+      function restoreScroll(y, opts){
+        opts = opts || {};
+        var token = ++restoreToken;
+        restoreUntil = Date.now() + 350;
+        var apply = function(){
+          if (token !== restoreToken) return;
+          if (opts.flush && renderList._flush) renderList._flush();
+          window.scrollTo(0, y);
+          /* 列表变短够不着原位置时，退而滚到点过的那本书 */
+          var maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          if (y > maxY + 4 && opts.anchorId && opts.container){
+            var el = opts.container.querySelector('[data-id="' + opts.anchorId + '"]');
+            if (el) el.scrollIntoView({ block: "center" });
+          }
+        };
+        apply();
+        if (window.requestAnimationFrame) requestAnimationFrame(apply);
+        setTimeout(apply, 60);
+        setTimeout(apply, 300);
+      }
       function navPush(view, id, hash){
         navDepth++;
         navView = view; navBookId = id || null;
@@ -759,12 +811,12 @@
         var hv = document.getElementById("historyView"); if (hv) hv.hidden = true;
         homeView.hidden = false;
         var nu = document.getElementById("navUpload"); if (nu) nu.setAttribute("aria-pressed", "false");
-        window.scrollTo(0, homeScrollY);
+        restoreScroll(homeScrollY, { flush: true, container: gridEl, anchorId: viewAnchor.home });
       }
       function goHome(action){
         if (navView === "home"){
           renderHomeView();
-          if (action) action();
+          if (action){ cancelRestore(); action(); }
           return;
         }
         if (navDepth > 0){
@@ -775,11 +827,11 @@
         navView = "home"; navBookId = null;
         try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
         renderHomeView();
-        if (action) action();
+        if (action){ cancelRestore(); action(); }
       }
       function showUploadView(){
         if (navView === "upload") return;
-        if (navView === "home") homeScrollY = window.scrollY || 0;
+        saveViewScroll(); cancelRestore();
         var er = document.getElementById("epubReader");
         if (er && !er.hidden) closeEpubReader();
         homeView.hidden = true; detailView.hidden = true;
@@ -821,7 +873,7 @@
         if (st.view === "home"){
           navView = "home"; navBookId = null;
           renderHomeView();
-          if (pendingHomeAction){ var a = pendingHomeAction; pendingHomeAction = null; a(); }
+          if (pendingHomeAction){ var a = pendingHomeAction; pendingHomeAction = null; cancelRestore(); a(); }
         } else if (st.view === "detail"){
           var er = document.getElementById("epubReader");
           if (er && !er.hidden) closeEpubReader();
@@ -871,7 +923,8 @@
         var book = byId(id);
         if (!book) return;
         var prevView = navView, prevId = navBookId;
-        if (!opts.fromHistory && prevView === "home") homeScrollY = window.scrollY || 0;
+        if (!opts.fromHistory) saveViewScroll();
+        cancelRestore();
         var inShelf = !!shelf[book.id];
         var mailBody = "《" + book.title + "》\n作者：" + book.author + "\n来源（" + book.sourceLabel + "）：" + book.sourceUrl + "\n在自由档案可下载 " + (book.format === "epub" ? "EPUB" : "PDF") + "（" + book.pages + "，" + book.size + "）。";
         var mailHref = "mailto:?subject=" + encodeURIComponent("分享一本书：《" + book.title + "》") + "&body=" + encodeURIComponent(mailBody);
@@ -1539,7 +1592,7 @@
           : "还没有你上传的书。点菜单里的「上传」传一本吧。";
       }
       function showLibraryView(fromHistory){
-        if (!fromHistory && navView === "home") homeScrollY = window.scrollY || 0;
+        if (!fromHistory){ saveViewScroll(); cancelRestore(); }
         var er = document.getElementById("epubReader");
         if (er && !er.hidden) closeEpubReader();
         homeView.hidden = true; detailView.hidden = true;
@@ -1547,12 +1600,13 @@
         var hv = document.getElementById("historyView"); if (hv) hv.hidden = true;
         document.getElementById("libraryView").hidden = false;
         renderLibrary();
-        window.scrollTo(0, 0);
+        if (fromHistory) restoreScroll(viewScrollY.library, { container: document.getElementById("libGrid"), anchorId: viewAnchor.library });
+        else window.scrollTo(0, 0);
         if (fromHistory){ navView = "library"; navBookId = null; }
         else navPush("library", null, "#library");
       }
-      document.getElementById("libTabShelf").addEventListener("click", function(){ libTab = "shelf"; renderLibrary(); });
-      document.getElementById("libTabMine").addEventListener("click", function(){ libTab = "mine"; renderLibrary(); });
+      document.getElementById("libTabShelf").addEventListener("click", function(){ cancelRestore(); libTab = "shelf"; renderLibrary(); window.scrollTo(0, 0); });
+      document.getElementById("libTabMine").addEventListener("click", function(){ cancelRestore(); libTab = "mine"; renderLibrary(); window.scrollTo(0, 0); });
       document.getElementById("menuLibrary").addEventListener("click", function(){
         closeMenu(function(){ showLibraryView(false); });
       });
@@ -1602,11 +1656,15 @@
         document.getElementById("histEmpty").hidden = !!rows;
         document.getElementById("clearHistory").hidden = !rows;
         Array.prototype.forEach.call(document.querySelectorAll("#histList .hist-row"), function(row){
-          row.addEventListener("click", function(){ openBook(row.getAttribute("data-id")); });
+          row.addEventListener("click", function(){
+            var id = row.getAttribute("data-id");
+            viewAnchor.history = id; saveViewScroll();
+            openBook(id);
+          });
         });
       }
       function showHistoryView(fromHistory){
-        if (!fromHistory && navView === "home") homeScrollY = window.scrollY || 0;
+        if (!fromHistory){ saveViewScroll(); cancelRestore(); }
         var er = document.getElementById("epubReader");
         if (er && !er.hidden) closeEpubReader();
         homeView.hidden = true; detailView.hidden = true;
@@ -1614,7 +1672,8 @@
         var lv = document.getElementById("libraryView"); if (lv) lv.hidden = true;
         document.getElementById("historyView").hidden = false;
         renderHistory();
-        window.scrollTo(0, 0);
+        if (fromHistory) restoreScroll(viewScrollY.history, { container: document.getElementById("histList"), anchorId: viewAnchor.history });
+        else window.scrollTo(0, 0);
         if (fromHistory){ navView = "history"; navBookId = null; }
         else navPush("history", null, "#history");
       }
@@ -1703,7 +1762,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261224u" defer></script>
+<script src="upload.js?v=20261224v" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
