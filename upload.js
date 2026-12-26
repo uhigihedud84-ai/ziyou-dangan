@@ -1211,6 +1211,8 @@
     if (!myBooksEl) return;
     if (Array.isArray(list)) lastMyList = list;
     var mine = (Array.isArray(lastMyList) ? lastMyList : []).filter(isUploaded);
+    var countEl = $("upMyCount");
+    if (countEl) countEl.textContent = mine.length ? "（" + mine.length + " 本）" : "";
     if (!mine.length) {
       myBooksEl.innerHTML = '<p class="up-sub">还没有你上传的书。</p>';
       return;
@@ -1254,6 +1256,13 @@
     writePending(o);
   }
   if (mySearchEl) mySearchEl.addEventListener("input", function () { renderMyBooks(); });
+  var manageToggle = $("upManageToggle"), manageBody = $("upManageBody");
+  if (manageToggle && manageBody) manageToggle.addEventListener("click", function () {
+    var open = manageBody.hidden;
+    manageBody.hidden = !open;
+    manageToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) refreshMyBooks();
+  });
   refreshMyBooks();
   if (menuUp) menuUp.addEventListener("click", refreshMyBooks);
 

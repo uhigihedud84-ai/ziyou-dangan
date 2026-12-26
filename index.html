@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261226a" />
+    <link rel="stylesheet" href="upload.css?v=20261226b" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -472,9 +472,14 @@
             <p class="up-status" id="upStatus" role="status"></p>
           </form>
           <div class="up-manage">
-            <h3>我上传的书</h3>
-            <input type="search" id="upMySearch" class="up-mysearch" placeholder="搜书名或作者" aria-label="搜索我上传的书" />
-            <div id="upMyBooks"><p class="up-sub">正在读取…</p></div>
+            <button type="button" class="up-manage-toggle" id="upManageToggle" aria-expanded="false">
+              <span>我上传的书<span id="upMyCount"></span></span><span class="up-manage-arrow" aria-hidden="true">›</span>
+            </button>
+            <div id="upManageBody" hidden>
+              <p class="up-sub">这里只列你自己上传的书，可以删除。站里原有的书不在这里，删不掉。</p>
+              <input type="search" id="upMySearch" class="up-mysearch" placeholder="搜书名或作者" aria-label="搜索我上传的书" />
+              <div id="upMyBooks"><p class="up-sub">正在读取…</p></div>
+            </div>
             <p class="up-status" id="delStatus" role="status"></p>
           </div>
         </div>
@@ -1868,7 +1873,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261226a" defer></script>
+<script src="upload.js?v=20261226b" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
