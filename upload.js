@@ -792,16 +792,16 @@
     }).catch(function () { return fromName; });
   }
   /* 识别队列：最多3本同时读，批量选20本不卡手机 */
-  var metaQueue = [], metaRunning = 0;
+  var metaQueue = [], metaRunning = 0, uploadActive = 0;
   function queueDetect(file, titleEl, authorEl, guess, done) {
     metaQueue.push({ file: file, titleEl: titleEl, authorEl: authorEl, guess: guess, done: done });
     pumpMeta();
   }
   function pumpMeta() {
-    while (metaRunning < 3 && metaQueue.length) {
+    while (metaRunning < 1 && metaQueue.length && !uploadActive) {
       (function (job) {
         metaRunning++;
-        detectMeta(job.file).then(function (meta) {
+        Promise.race([detectMeta(job.file), new Promise(function(r){setTimeout(function(){r({});},6000);})]).then(function (meta) {
           /* 只预填：用户已改过的不覆盖 */
           if (meta.title && (!job.titleEl.value.trim() || job.titleEl.value === job.guess)) {
             job.titleEl.value = meta.title.slice(0, 60);
@@ -818,6 +818,7 @@
   /* 传一本的文件+封面，返回书目条目（还没写进 books.json）。
      onProgress(pct) 报文件上传百分比。失败抛 Error，消息可直接给用户看。 */
   function uploadOneFile(token, file, title, author, cat, desc, onProgress) {
+    uploadActive++;
     return file.slice(0, 5).arrayBuffer().then(function (headBuf) {
       var head = new Uint8Array(headBuf);
       var magic = String.fromCharCode.apply(null, head);
@@ -835,12 +836,12 @@
          （文件名沿用 .b64，内容是原始字节不是 base64 文本，条目 partRaw=1 标记；
          以前双重 base64 要多传78%，现在只多33%）。
          3 片并行传，单片失败只重试那片。下载/阅读时站内按 partRaw 拼回。 */
-      var CHUNK = 16 * 1024 * 1024;
+      var CHUNK = 8 * 1024 * 1024;
       var parts = file.size > 12 * 1024 * 1024 ? Math.ceil(file.size / CHUNK) : 0;
       var fname = "up-" + stamp + (parts ? ".b64" : "." + fmt);
       var path = (isEpub ? "epub/" : "pdf/") + fname;
       /* 生成封面和上传文件并行 */
-      var coverP = coverForFile(file, isEpub);
+      var coverP = Promise.race([coverForFile(file, isEpub), new Promise(function(r){setTimeout(function(){r({pages:0,cover:""});},10000);})]);
       var uploadP;
       if (!parts) {
         uploadP = file.arrayBuffer().then(bufToB64Fast).then(function (b64) {
@@ -852,7 +853,8 @@
         uploadP = (function () {
           /* 3 片并行：单连接常吃不满手机带宽，并行能明显提速；
              同分支并发写偶发 409/422，单片退避重试，不整本重来。 */
-          var CONC = 4;
+          var conn = navigator.connection || {};
+          var CONC = conn.saveData ? 1 : ((conn.downlink && conn.downlink >= 10 && /4g/.test(conn.effectiveType||"")) ? 3 : 2);
           var loaded = [], sizes = [];
           for (var i = 0; i < parts; i++) {
             sizes[i] = Math.min(file.size, (i + 1) * CHUNK) - i * CHUNK;
@@ -976,7 +978,7 @@
         if (cp.cover) entry.coverImg = cp.cover;
         return entry;
       });
-    });
+    }).then(function(v){ uploadActive--; pumpMeta(); return v; }, function(e){ uploadActive--; pumpMeta(); throw e; });
   }
   /* 把多条新书一次写进 books.json（批量只写一次，避免并发写冲突）。
      写时发现服务器已有同名书就跳过那本，返回 {added:[], skipped:[]}。
@@ -1168,7 +1170,7 @@
     }
     /* 有大书（>30MB）时只传一本，防两本大书分片编码同时占内存把手机撑爆 */
     var maxSize = Math.max.apply(null, items.map(function (it) { return it.file.size; }).concat([0]));
-    var nWorkers = maxSize > 80 * 1024 * 1024 ? 1 : (maxSize > 30 * 1024 * 1024 ? 2 : 3);
+    var nWorkers = maxSize > 12 * 1024 * 1024 ? 1 : 2;
     var workers = [];
     for (var wi = 0; wi < nWorkers; wi++) workers.push(worker());
     return Promise.all(workers).then(function () {
