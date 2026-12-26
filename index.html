@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261226f" />
+    <link rel="stylesheet" href="upload.css?v=20261226g" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -600,6 +600,39 @@
     </main>
 
     <script>
+    /* 点击统计 GoatCounter（2026-12-26）：async 加载，失败不影响功能；手动记页面/事件 */
+    (function(){
+      var q=[];
+      function flush(){
+        if(window.goatcounter&&window.goatcounter.count){
+          while(q.length){try{window.goatcounter.count(q.shift());}catch(e){}}
+          return true;
+        }
+        return false;
+      }
+      window.__ziyouTrack=function(path,title,event){
+        try{
+          var item={path:path,title:title||path};
+          if(event)item.event=true;
+          q.push(item);
+          if(!flush()){
+            var n=0,t=setInterval(function(){if(flush()||++n>40)clearInterval(t);},500);
+          }
+        }catch(e){}
+      };
+      var KEY="ziyou_local_clicks_v1";
+      window.__ziyouLocal=function(id,action,inc){
+        try{
+          var all=JSON.parse(localStorage.getItem(KEY)||"{}");
+          var rec=all[id]||{read:0,download:0,view:0};
+          if(inc&&rec[action]!=null){rec[action]++;all[id]=rec;localStorage.setItem(KEY,JSON.stringify(all));}
+          return rec;
+        }catch(e){return{read:0,download:0,view:0};}
+      };
+    })();
+    </script>
+    <script data-goatcounter="https://ziyoudangan.goatcounter.com/count" data-goatcounter-settings='{"no_onload":true}' async src="//gc.zgo.at/count.js"></script>
+    <script>
       var BOOKS = [
         {
                   "id": "politburo-standing-committee-guide",
@@ -908,6 +941,7 @@
         var tr = document.getElementById("txtReader"); if (tr && !tr.hidden && typeof closeTxtReader === "function") closeTxtReader();
       }
       function renderHomeView(){
+        window.__ziyouTrack("/", "自由档案首页");
         hideExtraViews();
         var er = document.getElementById("epubReader");
         if (er && !er.hidden) closeEpubReader();
@@ -948,6 +982,7 @@
         var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
         document.getElementById("navHome").setAttribute("aria-pressed", "false");
         window.scrollTo(0, 0);
+        window.__ziyouTrack("/upload", "上传页");
         navPush("upload", null, "#upload");
       }
       window.addEventListener("popstate", function(e){
@@ -1042,6 +1077,11 @@
         var m = String(book.pdfName || book.pdf || "").toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)(\.b64)?$/);
         return m ? m[1] : "pdf";
       }
+      function trackRead(book){
+        window.__ziyouTrack("/book/" + book.id + "/read", "阅读《" + book.title + "》", true);
+        window.__ziyouLocal(book.id, "read", true);
+        if (window.__paintLocalStats) window.__paintLocalStats();
+      }
       function openBook(id, opts){
         opts = opts || {};
         var book = byId(id);
@@ -1091,6 +1131,7 @@
             '</div>' +
             '<a class="big-btn send" href="' + mailHref + '">发送到 ' + ICON.mail + ' 邮箱</a>' +
             '<p class="shelf-note">书架保存在这台设备上，刷新后还在；下载的文件也保存在你的设备上。</p>' +
+            '<p class="shelf-note" id="localStats"></p>' +
           '</div>' +
 
           '<div class="d-tabs" role="group" aria-label="书籍信息">' +
@@ -1148,6 +1189,19 @@
           navPush("detail", book.id, "#" + book.id);
         }
 
+        /* 点击统计：详情浏览（同书重渲染不重复记）+ 本机次数显示 */
+        var isNewDetail = !(prevView === "detail" && prevId === book.id) && !(prevView === "reader" && prevId === book.id);
+        if (isNewDetail){
+          window.__ziyouTrack("/book/" + book.id + "/view", "浏览《" + book.title + "》", true);
+          window.__ziyouLocal(book.id, "view", true);
+        }
+        window.__paintLocalStats = function(){
+          var el = document.getElementById("localStats");
+          if (!el) return;
+          var c = window.__ziyouLocal(book.id, "view", false);
+          el.textContent = "本机点击：阅读 " + c.read + " 次 · 下载 " + c.download + " 次（全站统计在 ziyoudangan.goatcounter.com 后台看）";
+        };
+        window.__paintLocalStats();
         document.getElementById("backBtn").addEventListener("click", function(){ goHome(); });
         document.getElementById("crumbHome").addEventListener("click", function(){ goHome(function(){ resetAll(); window.scrollTo(0, 0); }); });
         document.getElementById("crumbCat").addEventListener("click", function(){
@@ -1176,13 +1230,14 @@
           renderList();
         });
         var epubBtn = document.getElementById("epubReadBtn");
-        if (epubBtn) epubBtn.addEventListener("click", function(){ openEpubReader(book, epubBtn); });
+        if (epubBtn) epubBtn.addEventListener("click", function(){ trackRead(book); openEpubReader(book, epubBtn); });
         var pdfBtn = document.getElementById("pdfReadBtn");
-        if (pdfBtn) pdfBtn.addEventListener("click", function(){ openPdfNative(book, pdfBtn); });
+        if (pdfBtn) pdfBtn.addEventListener("click", function(){ trackRead(book); openPdfNative(book, pdfBtn); });
         var txtBtn = document.getElementById("txtReadBtn");
-        if (txtBtn) txtBtn.addEventListener("click", function(){ openTxtReader(book, txtBtn); });
+        if (txtBtn) txtBtn.addEventListener("click", function(){ trackRead(book); openTxtReader(book, txtBtn); });
         var mobiBtn = document.getElementById("mobiReadBtn");
         if (mobiBtn) mobiBtn.addEventListener("click", function(){
+          trackRead(book);
           alert("MOBI 没法在网页里直接读，点下面 MOBI 按钮下载，用 Kindle 或读墨等阅读 App 打开。");
         });
         var menuBtn = document.getElementById("dlMenuBtn");
@@ -1933,6 +1988,7 @@
         document.getElementById(name + "View").hidden = false;
         if (name === "cats" && !catSel) renderCats();
         window.scrollTo(0, 0);
+        window.__ziyouTrack("/" + name, {cats:"类别页",request:"图书请求",fix:"建议的更正"}[name] || name);
         if (fromHistory){ navView = name; navBookId = null; }
         else navPush(name, null, "#" + name);
       }
@@ -2053,6 +2109,7 @@
         renderLibrary();
         if (fromHistory) restoreScroll(viewScrollY.library, { container: document.getElementById("libGrid"), anchorId: viewAnchor.library });
         else window.scrollTo(0, 0);
+        window.__ziyouTrack("/library", "我的图书馆");
         if (fromHistory){ navView = "library"; navBookId = null; }
         else navPush("library", null, "#library");
       }
@@ -2072,6 +2129,10 @@
       }
       window.__recordDownload = function(id){
         if (!id) return;
+        var bk = byId(id);
+        window.__ziyouTrack("/book/" + id + "/download", "下载《" + (bk ? bk.title : id) + "》", true);
+        window.__ziyouLocal(id, "download", true);
+        if (window.__paintLocalStats) window.__paintLocalStats();
         var arr = loadDownloads().filter(function(x){ return x.id !== id; });
         arr.unshift({ id: id, ts: Date.now() });
         try { localStorage.setItem(DL_KEY, JSON.stringify(arr.slice(0, 200))); } catch (e) {}
@@ -2126,6 +2187,7 @@
         renderHistory();
         if (fromHistory) restoreScroll(viewScrollY.history, { container: document.getElementById("histList"), anchorId: viewAnchor.history });
         else window.scrollTo(0, 0);
+        window.__ziyouTrack("/history", "下载历史记录");
         if (fromHistory){ navView = "history"; navBookId = null; }
         else navPush("history", null, "#history");
       }
@@ -2174,6 +2236,8 @@
         navDepth = 1; navView = "detail"; navBookId = initId;
         try { history.pushState({ ziyouNav: 1, view: "detail", id: initId, depth: 1 }, "", "#" + initId); } catch (e) {}
         openBook(initId, { fromHistory: true });
+      } else {
+        window.__ziyouTrack("/", "自由档案首页");
       }
     </script>
   <script>
@@ -2235,7 +2299,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261226f" defer></script>
+<script src="upload.js?v=20261226g" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
