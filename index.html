@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261226h" />
+    <link rel="stylesheet" href="upload.css?v=20261226i" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -600,24 +600,24 @@
     </main>
 
     <script>
-    /* 点击统计 GoatCounter（2026-12-26）：async 加载，失败不影响功能；手动记页面/事件 */
+    /* 点击统计 GoatCounter（2026-12-27 修复）：直连计数域名发图片信标，
+       不再依赖 gc.zgo.at/count.js 加载（该域名在用户网络下可能被拦/加载失败，
+       导致后台始终0）。失败不影响功能。 */
     (function(){
-      var q=[];
-      function flush(){
-        if(window.goatcounter&&window.goatcounter.count){
-          while(q.length){try{window.goatcounter.count(q.shift());}catch(e){}}
-          return true;
-        }
-        return false;
-      }
+      var ENDPOINT="https://ziyoudangan.goatcounter.com/count";
       window.__ziyouTrack=function(path,title,event){
         try{
-          var item={path:path,title:title||path};
-          if(event)item.event=true;
-          q.push(item);
-          if(!flush()){
-            var n=0,t=setInterval(function(){if(flush()||++n>40)clearInterval(t);},500);
-          }
+          if(localStorage.getItem("skipgc")==="t")return;
+          var u=ENDPOINT+"?p="+encodeURIComponent(path)
+            +"&t="+encodeURIComponent(title||path)
+            +(event?"&e=true":"")
+            +"&s="+(window.screen?screen.width:0)
+            +"&b=0&r="+encodeURIComponent(document.referrer||"")
+            +"&q="+encodeURIComponent(location.search||"")
+            +"&rnd="+Math.random().toString(36).substr(2,5);
+          var img=new Image();
+          img.referrerPolicy="no-referrer-when-downgrade";
+          img.src=u;
         }catch(e){}
       };
       var KEY="ziyou_local_clicks_v1";
@@ -631,7 +631,6 @@
       };
     })();
     </script>
-    <script data-goatcounter="https://ziyoudangan.goatcounter.com/count" data-goatcounter-settings='{"no_onload":true}' async src="//gc.zgo.at/count.js"></script>
     <script>
       var BOOKS = [
         {
@@ -2289,7 +2288,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261226h" defer></script>
+<script src="upload.js?v=20261226i" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
