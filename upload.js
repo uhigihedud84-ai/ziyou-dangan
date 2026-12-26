@@ -535,8 +535,118 @@
       .catch(function () { return { pages: 0, cover: "" }; });
   }
 
-  function coverForFile(file, isEpub) {
-    if (isEpub) return epubCover(file);
+
+  function loadJsZipMulti() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    var mirrors = ["gcore.jsdelivr.net", "testingcf.jsdelivr.net", "fastly.jsdelivr.net", "cdn.jsdelivr.net"];
+    var urls = mirrors.map(function(h){ return "https://" + h + "/npm/jszip@3.10.1/dist/jszip.min.js"; });
+    urls.push("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+    var i = 0;
+    var next = function(){
+      if (window.JSZip) return Promise.resolve(window.JSZip);
+      if (i >= urls.length) return Promise.reject(new Error("jszip load failed"));
+      return new Promise(function(resolve, reject){
+        var s = document.createElement("script");
+        var timer = setTimeout(function(){ s.remove(); reject(new Error("timeout")); }, 9000);
+        s.src = urls[i++];
+        s.onload = function(){ clearTimeout(timer); window.JSZip ? resolve(window.JSZip) : reject(new Error("no jszip")); };
+        s.onerror = function(){ clearTimeout(timer); s.remove(); reject(new Error("error")); };
+        document.head.appendChild(s);
+      }).catch(next);
+    };
+    return next();
+  }
+  function docxCover(file) {
+    return loadJsZipMulti().then(function(JSZip){ return JSZip.loadAsync(file); }).then(function(zip){
+      var names = Object.keys(zip.files).filter(function(n){
+        return /^word\/media\//.test(n) && /\.(jpe?g|png|webp)$/i.test(n);
+      }).sort();
+      if (!names.length) throw new Error("no image");
+      return zip.file(names[0]).async("blob");
+    }).then(function(blob){
+      return compressImage(new File([blob], "cover", { type: blob.type || "image/jpeg" }));
+    }).then(function(dataUrl){ return { pages: 0, cover: dataUrl }; })
+      .catch(function(){ return { pages: 0, cover: "" }; });
+  }
+  function decodeTxtHead(file) {
+    return file.slice(0, 256 * 1024).arrayBuffer().then(function(buf){
+      var u = new Uint8Array(buf);
+      if (u.length >= 3 && u[0] === 0xEF && u[1] === 0xBB && u[2] === 0xBF)
+        return new TextDecoder("utf-8").decode(u.subarray(3));
+      if (u.length >= 2 && u[0] === 0xFF && u[1] === 0xFE) return new TextDecoder("utf-16le").decode(u);
+      if (u.length >= 2 && u[0] === 0xFE && u[1] === 0xFF) return new TextDecoder("utf-16be").decode(u);
+      try { return new TextDecoder("utf-8", { fatal: true }).decode(u); }
+      catch (e) { return new TextDecoder("gbk").decode(u); }
+    });
+  }
+  function txtMeta(file) {
+    return decodeTxtHead(file).then(function(text){
+      var lines = text.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 30);
+      var title = "", author = "";
+      for (var i = 0; i < lines.length; i++) {
+        var m = lines[i].match(/^(?:书名|标题)[:：]\s*(.{2,60})$/);
+        if (m && !title) title = cleanMeta(m[1]);
+        m = lines[i].match(/^(?:作者|著者|编者)[:：]\s*(.{2,20})$/);
+        if (m && !author) author = cleanMeta(m[1], true);
+      }
+      if (!title && lines.length) {
+        var first = lines[0].replace(/^《|》$/g, "");
+        if (first.length >= 2 && first.length <= 40 && !/第.+[章节回]|目录|序言|前言/.test(first))
+          title = cleanMeta(first);
+      }
+      return { title: title, author: author };
+    }).catch(function(){ return { title: "", author: "" }; });
+  }
+  function docxMeta(file) {
+    return loadJsZipMulti().then(function(JSZip){ return JSZip.loadAsync(file); }).then(function(zip){
+      var core = zip.file("docProps/core.xml");
+      if (!core) return { title: "", author: "" };
+      return core.async("string").then(function(xml){
+        var doc = new DOMParser().parseFromString(xml, "application/xml");
+        function val(local){
+          var els = doc.getElementsByTagName("*");
+          for (var i = 0; i < els.length; i++)
+            if ((els[i].localName || "") === local) return (els[i].textContent || "").trim();
+          return "";
+        }
+        return { title: cleanMeta(val("title")), author: cleanMeta(val("creator"), true) };
+      });
+    }).catch(function(){ return { title: "", author: "" }; });
+  }
+  function mobiMeta(file) {
+    /* MOBI 头：PalmDB 名(0-31) + EXTH 100作者/503书名，提不到留空 */
+    return file.slice(0, 512 * 1024).arrayBuffer().then(function(buf){
+      var u = new Uint8Array(buf), dv = new DataView(buf);
+      var title = "", author = "";
+      var name = "";
+      for (var i = 0; i < 32 && i < u.length && u[i]; i++) name += String.fromCharCode(u[i]);
+      try { title = cleanMeta(new TextDecoder("utf-8", { fatal: true }).decode(u.subarray(0, name.length))); }
+      catch (e) { try { title = cleanMeta(new TextDecoder("gbk").decode(u.subarray(0, name.length))); } catch (e2) {} }
+      if (/^BOOKMOBI|MOBI/.test(title)) title = "";
+      /* 找 EXTH */
+      for (var j = 0; j + 12 < u.length; j++) {
+        if (u[j] === 0x45 && u[j+1] === 0x58 && u[j+2] === 0x54 && u[j+3] === 0x48) {
+          var count = dv.getUint32(j + 8), p = j + 12;
+          for (var k = 0; k < count && p + 8 <= u.length; k++) {
+            var type = dv.getUint32(p), len = dv.getUint32(p + 4);
+            if (len < 8 || p + len > u.length) break;
+            var valBytes = u.subarray(p + 8, p + len), val = "";
+            try { val = new TextDecoder("utf-8", { fatal: true }).decode(valBytes); }
+            catch (e) { try { val = new TextDecoder("gbk").decode(valBytes); } catch (e2) {} }
+            if (type === 100 && val) author = cleanMeta(val, true) || author;
+            if (type === 503 && val) title = cleanMeta(val) || title;
+            p += len;
+          }
+          break;
+        }
+      }
+      return { title: title, author: author };
+    }).catch(function(){ return { title: "", author: "" }; });
+  }
+  function coverForFile(file, fmt) {
+    if (fmt === "epub") return epubCover(file);
+    if (fmt === "docx") return docxCover(file);
+    if (fmt !== "pdf") return Promise.resolve({ pages: 0, cover: "" });
     if (file.size <= 30 * 1024 * 1024) {
       return file.arrayBuffer().then(coverAndPages)
         .catch(function () { return { pages: 0, cover: "" }; });
@@ -574,10 +684,10 @@
       Math.floor(Math.random() * 1296).toString(36);
   }
   function guessTitle(name) {
-    var t = String(name || "").replace(/\.(pdf|epub)$/i, "");
+    var t = String(name || "").replace(/\.(pdf|epub|txt|docx|mobi)$/i, "");
     t = t.replace(/^[0-9０-９]+[\s._\-、．]*/, "");   /* 去掉 1hongloumeng 这类数字前缀 */
     t = t.replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
-    return t || String(name || "").replace(/\.(pdf|epub)$/i, "");
+    return t || String(name || "").replace(/\.(pdf|epub|txt|docx|mobi)$/i, "");
   }
 
   /* ---------- 自动识别作者/书名（选文件后预填，用户可改） ---------- */
@@ -592,13 +702,13 @@
       s = s.replace(/\s*(著|编著|编|主编|译|等著|等编)$/, "").trim();
       if (s.length < 2) return "";
     } else {
-      s = s.replace(/\.(pdf|epub|docx?|txt)$/i, "").trim();
+      s = s.replace(/\.(pdf|epub|txt|docx|mobi)$/i, "").trim();
       if (s.length < 2) return "";
     }
     return s;
   }
   function filenameMeta(name) {
-    var t = String(name || "").replace(/\.(pdf|epub)$/i, "")
+    var t = String(name || "").replace(/\.(pdf|epub|txt|docx|mobi)$/i, "")
       .replace(/^[0-9０-９]+[\s._\-、．]*/, "").trim();
     /* 剥掉常见后缀垃圾：[扫描版]【出版社】(2020)（第2版）等 */
     t = t.replace(/[【\[][^】\]]*(扫描|影印|出版社|出版|版|社)[^】\]]*[】\]]/g, " ")
@@ -777,13 +887,23 @@
         }).catch(function () { return done({ title: "", author: "" }); });
     }).catch(function () { return { title: "", author: "" }; });
   }
+  function fileFormat(file) {
+    var m = String(file.name || "").toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)$/);
+    if (m) return m[1];
+    if (file.type === "application/epub+zip") return "epub";
+    if (file.type === "application/pdf") return "pdf";
+    if (file.type === "text/plain") return "txt";
+    return "";
+  }
   function detectMeta(file) {
     var fromName = filenameMeta(file.name);
-    var isEpub = /\.epub$/i.test(file.name) || file.type === "application/epub+zip";
-    var p = isEpub ? epubMeta(file) : pdfMeta(file);
+    var fmtM = fileFormat(file);
+    var isEpub = fmtM === "epub";
+    var p = fmtM === "epub" ? epubMeta(file) : fmtM === "txt" ? txtMeta(file)
+          : fmtM === "docx" ? docxMeta(file) : fmtM === "mobi" ? mobiMeta(file) : pdfMeta(file);
     return p.then(function (meta) {
       var out = { title: meta.title || fromName.title, author: meta.author || fromName.author };
-      if (!isEpub && (!out.title || !out.author)) {
+      if (fmtM === "pdf" && (!out.title || !out.author)) {
         return pdfFirstPagesMeta(file).then(function (fm) {
           return { title: out.title || fm.title, author: out.author || fm.author };
         });
@@ -819,17 +939,19 @@
      onProgress(pct) 报文件上传百分比。失败抛 Error，消息可直接给用户看。 */
   function uploadOneFile(token, file, title, author, cat, desc, onProgress) {
     uploadActive++;
-    return file.slice(0, 5).arrayBuffer().then(function (headBuf) {
+    return file.slice(0, 68).arrayBuffer().then(function (headBuf) {
       var head = new Uint8Array(headBuf);
       var magic = String.fromCharCode.apply(null, head);
-      var isEpub = /\.epub$/i.test(file.name) || file.type === "application/epub+zip";
-      if (isEpub) {
-        if (magic.indexOf("PK") !== 0) throw new Error("这个 EPUB 文件读不了，换一个。");
-      } else if (magic.indexOf("%PDF") !== 0) {
-        throw new Error("只收 PDF 或 EPUB 文件，换一个。");
-      }
-      var fmt = isEpub ? "epub" : "pdf";
-      var fmtLabel = isEpub ? "EPUB" : "PDF";
+      var fmt = fileFormat(file);
+      if (!fmt) throw new Error("只收 PDF、EPUB、TXT、DOCX、MOBI 文件，换一个。");
+      if ((fmt === "epub" || fmt === "docx") && magic.indexOf("PK") !== 0)
+        throw new Error("这个 " + fmt.toUpperCase() + " 文件读不了，换一个。");
+      if (fmt === "pdf" && magic.indexOf("%PDF") !== 0)
+        throw new Error("这个 PDF 文件读不了，换一个。");
+      if (fmt === "mobi" && magic.slice(60, 68) !== "BOOKMOBI")
+        throw new Error("这个 MOBI 文件读不了，换一个。");
+      var isEpub = fmt === "epub";
+      var fmtLabel = fmt.toUpperCase();
       var stamp = makeStamp();
       /* 大文件分片：130MB 整文件 base64 后约173MB，一次 PUT 会被 GitHub 接口拒。
          超过12MB 切成每片8MB 原始字节，存 pdf/up-xxx.1.b64、.2.b64…
@@ -839,9 +961,9 @@
       var CHUNK = 8 * 1024 * 1024;
       var parts = file.size > 12 * 1024 * 1024 ? Math.ceil(file.size / CHUNK) : 0;
       var fname = "up-" + stamp + (parts ? ".b64" : "." + fmt);
-      var path = (isEpub ? "epub/" : "pdf/") + fname;
+      var path = fmt + "/" + fname;
       /* 生成封面和上传文件并行 */
-      var coverP = Promise.race([coverForFile(file, isEpub), new Promise(function(r){setTimeout(function(){r({pages:0,cover:""});},10000);})]);
+      var coverP = Promise.race([coverForFile(file, fmt), new Promise(function(r){setTimeout(function(){r({pages:0,cover:""});},10000);})]);
       var uploadP;
       if (!parts) {
         uploadP = file.arrayBuffer().then(bufToB64Fast).then(function (b64) {
@@ -961,7 +1083,7 @@
           year: new Date().getFullYear() + "年",
           lang: "中文",
           format: fmt,
-          pages: isEpub ? "电子书" : (cp.pages ? cp.pages + "页" : "页数未知"),
+          pages: fmt === "pdf" ? (cp.pages ? cp.pages + "页" : "页数未知") : "电子书",
           size: fmtSize(file.size),
           coverAlt: "《" + title + "》封面",
           color: "#33546d",
@@ -1306,7 +1428,7 @@
     var cat = $("upCat").value;
 
     if (!token) return setStatus("先填 GitHub 令牌（上面有生成步骤）。", "err");
-    if (!files.length) return setStatus("先选 PDF 或 EPUB 文件。", "err");
+    if (!files.length) return setStatus("先选 PDF、EPUB、TXT、DOCX 或 MOBI 文件。", "err");
     if (!$("upRights").checked) return setStatus("请先勾选确认：这些书是自编或公版、可以公开。", "err");
     if (batchRunning) return setStatus("正在上传，等传完再点。", "err");
 
@@ -1331,7 +1453,7 @@
     setStatus("正在检查文件…", "");
     var catalogueP = fetchBooks(token);
     catalogueP.catch(function () {});
-    var fmtLabel = /\.epub$/i.test(file.name) ? "EPUB" : "PDF";
+    var fmtLabel = (fileFormat(file) || "pdf").toUpperCase();
     setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… 0%，别关页面", "");
     uploadOneFile(token, file, title, author, cat, desc, function (pct) {
       setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… " + pct + "%，别关页面", "");
@@ -1361,7 +1483,7 @@
   }
   function isUploaded(b) {
     return b && typeof b.id === "string" && b.id.indexOf("up-") === 0 &&
-      typeof b.pdf === "string" && /^(pdf|epub)\/up-[a-z0-9]+\.(pdf|epub|b64)$/.test(b.pdf);
+      typeof b.pdf === "string" && /^(pdf|epub|txt|docx|mobi)\/up-[a-z0-9]+\.(pdf|epub|txt|docx|mobi|b64)$/.test(b.pdf);
   }
   var mySearchEl = $("upMySearch"), lastMyList = null;
   function renderMyBooks(list) {

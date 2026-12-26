@@ -1,13 +1,13 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v31";
+var CACHE = "ziyou-dangan-v32";
 var SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-maskable.svg",
-  "./upload.css?v=20261226e",
-  "./upload.js?v=20261226e"
+  "./upload.css?v=20261226f",
+  "./upload.js?v=20261226f"
 ];
 
 self.addEventListener("install", function (e) {
@@ -36,7 +36,7 @@ self.addEventListener("fetch", function (e) {
   if (url.origin !== self.location.origin) return;
   /* 书文件不经 SW：cache-first 会在后台把整本书再下一遍抢带宽，
      大文件塞缓存还挤配额；Range 请求的 206 响应也不能进缓存。 */
-  if (/\/(pdf|epub)\//.test(url.pathname) || /\.(pdf|epub|b64)$/.test(url.pathname)) return;
+  if (/\/(pdf|epub|txt|docx|mobi)\//.test(url.pathname) || /\.(pdf|epub|txt|docx|mobi|b64)$/.test(url.pathname)) return;
 
   var withTimeout = function (ms) {
     return Promise.race([
