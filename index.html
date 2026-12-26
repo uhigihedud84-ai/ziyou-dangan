@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261226g" />
+    <link rel="stylesheet" href="upload.css?v=20261226h" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1080,7 +1080,6 @@
       function trackRead(book){
         window.__ziyouTrack("/book/" + book.id + "/read", "阅读《" + book.title + "》", true);
         window.__ziyouLocal(book.id, "read", true);
-        if (window.__paintLocalStats) window.__paintLocalStats();
       }
       function openBook(id, opts){
         opts = opts || {};
@@ -1131,7 +1130,6 @@
             '</div>' +
             '<a class="big-btn send" href="' + mailHref + '">发送到 ' + ICON.mail + ' 邮箱</a>' +
             '<p class="shelf-note">书架保存在这台设备上，刷新后还在；下载的文件也保存在你的设备上。</p>' +
-            '<p class="shelf-note" id="localStats"></p>' +
           '</div>' +
 
           '<div class="d-tabs" role="group" aria-label="书籍信息">' +
@@ -1189,19 +1187,12 @@
           navPush("detail", book.id, "#" + book.id);
         }
 
-        /* 点击统计：详情浏览（同书重渲染不重复记）+ 本机次数显示 */
+        /* 点击统计：详情浏览（同书重渲染不重复记） */
         var isNewDetail = !(prevView === "detail" && prevId === book.id) && !(prevView === "reader" && prevId === book.id);
         if (isNewDetail){
           window.__ziyouTrack("/book/" + book.id + "/view", "浏览《" + book.title + "》", true);
           window.__ziyouLocal(book.id, "view", true);
         }
-        window.__paintLocalStats = function(){
-          var el = document.getElementById("localStats");
-          if (!el) return;
-          var c = window.__ziyouLocal(book.id, "view", false);
-          el.textContent = "本机点击：阅读 " + c.read + " 次 · 下载 " + c.download + " 次（全站统计在 ziyoudangan.goatcounter.com 后台看）";
-        };
-        window.__paintLocalStats();
         document.getElementById("backBtn").addEventListener("click", function(){ goHome(); });
         document.getElementById("crumbHome").addEventListener("click", function(){ goHome(function(){ resetAll(); window.scrollTo(0, 0); }); });
         document.getElementById("crumbCat").addEventListener("click", function(){
@@ -2132,7 +2123,6 @@
         var bk = byId(id);
         window.__ziyouTrack("/book/" + id + "/download", "下载《" + (bk ? bk.title : id) + "》", true);
         window.__ziyouLocal(id, "download", true);
-        if (window.__paintLocalStats) window.__paintLocalStats();
         var arr = loadDownloads().filter(function(x){ return x.id !== id; });
         arr.unshift({ id: id, ts: Date.now() });
         try { localStorage.setItem(DL_KEY, JSON.stringify(arr.slice(0, 200))); } catch (e) {}
@@ -2299,7 +2289,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261226g" defer></script>
+<script src="upload.js?v=20261226h" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
