@@ -1206,11 +1206,21 @@
     return b && typeof b.id === "string" && b.id.indexOf("up-") === 0 &&
       typeof b.pdf === "string" && /^(pdf|epub)\/up-[a-z0-9]+\.(pdf|epub|b64)$/.test(b.pdf);
   }
+  var mySearchEl = $("upMySearch"), lastMyList = null;
   function renderMyBooks(list) {
     if (!myBooksEl) return;
-    var mine = (Array.isArray(list) ? list : []).filter(isUploaded);
+    if (Array.isArray(list)) lastMyList = list;
+    var mine = (Array.isArray(lastMyList) ? lastMyList : []).filter(isUploaded);
     if (!mine.length) {
       myBooksEl.innerHTML = '<p class="up-sub">还没有你上传的书。</p>';
+      return;
+    }
+    var q = mySearchEl ? mySearchEl.value.trim().toLowerCase() : "";
+    if (q) mine = mine.filter(function (b) {
+      return ((b.title || "") + " " + (b.author || "")).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!mine.length) {
+      myBooksEl.innerHTML = '<p class="up-sub">没找到这本书，换个词试试。</p>';
       return;
     }
     myBooksEl.innerHTML = mine.map(function (b) {
@@ -1243,6 +1253,7 @@
     o.deleted = o.deleted.filter(function (x) { return x !== id; });
     writePending(o);
   }
+  if (mySearchEl) mySearchEl.addEventListener("input", function () { renderMyBooks(); });
   refreshMyBooks();
   if (menuUp) menuUp.addEventListener("click", refreshMyBooks);
 
