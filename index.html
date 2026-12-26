@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261226b" />
+    <link rel="stylesheet" href="upload.css?v=20261226c" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -291,6 +291,29 @@
       .hist-row .h-sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
       .hist-row .h-time{flex:none;font-size:12px;color:var(--muted)}
       @media (prefers-reduced-motion: reduce){ .drawer,.drawer-mask{transition:none} }
+      /* 类别页 / 图书请求 / 建议的更正 / 域名区 */
+      .drawer-domain{margin-top:16px;padding:14px 18px;border-top:1px solid var(--line)}
+      .drawer-domain h3{margin:0 0 8px;font-size:13.5px;font-weight:600;color:var(--ink)}
+      .drawer-domain a{display:block;color:var(--teal);font-size:13px;word-break:break-all;margin:0 0 8px;text-decoration:none}
+      .drawer-domain button{background:none;border:0;color:var(--teal);font-size:13px;cursor:pointer;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
+      .cat-note{background:#8a6d1a;color:#fff7dd;border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.7;margin:14px 0}
+      .cat-note button{background:none;border:0;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0}
+      .cat-search{width:100%;box-sizing:border-box;height:46px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 14px;font-size:14.5px;margin:4px 0 18px}
+      .cat-group{margin:0 0 22px}
+      .cat-group h3{margin:0 0 8px;font-size:17px;font-weight:600;color:var(--teal);text-decoration:underline;text-underline-offset:4px}
+      .cat-sub{display:flex;align-items:baseline;gap:8px;width:100%;background:none;border:0;color:var(--ink);font-size:14.5px;text-align:left;padding:7px 2px;cursor:pointer;min-height:36px}
+      .cat-sub:hover{color:var(--teal)}
+      .cat-sub .cnt{color:var(--muted);font-size:12.5px}
+      .cat-back{background:none;border:0;color:var(--teal);font-size:14px;cursor:pointer;padding:6px 0}
+      .form-box{max-width:560px}
+      .form-box .f-field{margin:0 0 14px}
+      .form-box label{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
+      .form-box input[type=text],.form-box textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:11px 12px;font-size:14.5px;font-family:inherit}
+      .form-box textarea{min-height:96px;resize:vertical}
+      .form-box .f-sub{color:var(--muted);font-size:13.5px;line-height:1.7;margin:0 0 16px}
+      .form-box .f-msg{font-size:14px;line-height:1.7;margin:12px 0}
+      .form-box .f-msg a{color:var(--teal)}
+      .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 
     </style>
   </head>
@@ -324,6 +347,10 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 1 2.5 6"/><path d="M3.5 12H8M3.5 12l2-4.5"/><path d="M12 8v4.5l3 2"/></svg>
         <span class="grow">下载历史记录</span>
       </button>
+      <button type="button" class="drawer-item" id="menuRequest">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+        <span class="grow">图书请求</span>
+      </button>
       <p class="drawer-group">探索</p>
       <button type="button" class="drawer-item" id="menuRandom">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3.5h4.5V8"/><path d="M4 20 20.5 3.5"/><path d="M20.5 16v4.5H16"/><path d="m14.5 14.5 6 6"/><path d="M4 4.5l5 5"/></svg>
@@ -331,18 +358,26 @@
       </button>
       <button type="button" class="drawer-item" id="menuCats" aria-expanded="false">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.5" cy="6.5" r="1.15" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="4.5" cy="17.5" r="1.15" fill="currentColor" stroke="none"/></svg>
-        <span class="grow">类别</span><span class="chev" aria-hidden="true">›</span>
+        <span class="grow">类别</span>
       </button>
-      <div class="drawer-sub" id="drawerCats" hidden></div>
       <p class="drawer-group">贡献</p>
       <button type="button" class="drawer-item" id="menuUpload">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16.5v-12"/><path d="m6.5 9 5.5-5.5L17.5 9"/><path d="M4 20.5h16"/></svg>
         <span class="grow">上传</span>
       </button>
+      <button type="button" class="drawer-item" id="menuFix">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3.5a2.8 2.8 0 0 1 4 4L8 20.5l-5 1 1-5z"/></svg>
+        <span class="grow">建议的更正</span>
+      </button>
       <button type="button" class="drawer-item" id="navInstall" hidden>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
         <span class="grow">装到桌面</span>
       </button>
+      <div class="drawer-domain">
+        <h3>✓ 自由档案 域名</h3>
+        <a href="https://uhigihedud84-ai.github.io/ziyou-dangan/">uhigihedud84-ai.github.io/ziyou-dangan</a>
+        <button type="button" id="saveAccessInfo">⤓ 保存访问信息（TXT）</button>
+      </div>
     </aside>
 
     <div class="theme-mask" id="themeMask"></div>
@@ -422,6 +457,49 @@
           <button type="button" class="clear-hist" id="clearHistory">清空记录</button></div>
         <div class="hist-list" id="histList"></div>
         <div class="empty" id="histEmpty" hidden><p>还没有下载记录。点开一本书，点下载按钮就会记在这里。</p></div>
+      </section>
+
+      <section id="catsView" hidden>
+        <div class="lib-head"><h2>按类别搜索电子书</h2></div>
+        <div id="catListBox">
+          <div class="cat-note">请注意，部分书籍未分类。因此，如果您知道作者或书名，请使用网站首页的<button type="button" id="catGoSearch">搜索功能</button>。</div>
+          <input class="cat-search" id="catSearch" type="search" placeholder="按类别搜索" autocomplete="off" aria-label="按类别搜索" />
+          <div id="catGroups"></div>
+          <div class="empty" id="catEmpty" hidden><p>没有这个类别，换个词试试。</p></div>
+        </div>
+        <div id="catBooksBox" hidden>
+          <button type="button" class="cat-back" id="catBack">‹ 返回所有类别</button>
+          <div class="lib-head"><h2 id="catBooksTitle"></h2></div>
+          <div class="grid" id="catGrid"></div>
+        </div>
+      </section>
+
+      <section id="requestView" hidden>
+        <div class="lib-head"><h2>图书请求</h2></div>
+        <form class="form-box" id="requestForm">
+          <p class="f-sub">想要哪本书站里还没有？填下来发给站长，收到后会尽量找来上架（只收自编和公版书）。</p>
+          <div class="f-field"><label for="reqTitle">书名（必填）</label><input type="text" id="reqTitle" required maxlength="200" /></div>
+          <div class="f-field"><label for="reqAuthor">作者</label><input type="text" id="reqAuthor" maxlength="200" /></div>
+          <div class="f-field"><label for="reqNote">说明</label><textarea id="reqNote" maxlength="2000" placeholder="比如哪一年、哪个出版社的版本"></textarea></div>
+          <div class="f-field"><label for="reqContact">联系方式（可选）</label><input type="text" id="reqContact" maxlength="200" placeholder="想收到回复再填" /></div>
+          <input class="hp" type="text" id="reqHoney" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <button type="submit" class="big-btn read" id="reqSubmit">发送请求</button>
+          <p class="f-msg" id="reqMsg" hidden></p>
+        </form>
+      </section>
+
+      <section id="fixView" hidden>
+        <div class="lib-head"><h2>建议的更正</h2></div>
+        <form class="form-box" id="fixForm">
+          <p class="f-sub">发现哪本书的书名、作者或介绍写错了？填下来发给站长核对更正。</p>
+          <div class="f-field"><label for="fixBook">哪本书（必填）</label><input type="text" id="fixBook" required maxlength="200" /></div>
+          <div class="f-field"><label for="fixWrong">错在哪（必填）</label><textarea id="fixWrong" required maxlength="2000"></textarea></div>
+          <div class="f-field"><label for="fixRight">正确信息</label><textarea id="fixRight" maxlength="2000"></textarea></div>
+          <div class="f-field"><label for="fixContact">联系方式（可选）</label><input type="text" id="fixContact" maxlength="200" placeholder="想收到回复再填" /></div>
+          <input class="hp" type="text" id="fixHoney" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <button type="submit" class="big-btn read" id="fixSubmit">发送更正建议</button>
+          <p class="f-msg" id="fixMsg" hidden></p>
+        </form>
       </section>
 
       <section id="detailView" hidden>
@@ -811,7 +889,11 @@
         navView = view; navBookId = id || null;
         try { history.pushState({ ziyouNav: 1, view: view, id: id || null, depth: navDepth }, "", hash); } catch (e) {}
       }
+      function hideExtraViews(){
+        ["catsView","requestView","fixView"].forEach(function(id){ var el = document.getElementById(id); if (el) el.hidden = true; });
+      }
       function renderHomeView(){
+        hideExtraViews();
         var er = document.getElementById("epubReader");
         if (er && !er.hidden) closeEpubReader();
         detailView.hidden = true;
@@ -846,6 +928,7 @@
         homeView.hidden = true; detailView.hidden = true;
         var lv2 = document.getElementById("libraryView"); if (lv2) lv2.hidden = true;
         var hv2 = document.getElementById("historyView"); if (hv2) hv2.hidden = true;
+        hideExtraViews();
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
         var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
         document.getElementById("navHome").setAttribute("aria-pressed", "false");
@@ -900,6 +983,8 @@
           showLibraryView(true);
         } else if (st.view === "history"){
           showHistoryView(true);
+        } else if (st.view === "cats" || st.view === "request" || st.view === "fix"){
+          showSimpleView(st.view, true);
         } else if (st.view === "upload"){
           navView = "upload"; navBookId = null;
           var er2 = document.getElementById("epubReader");
@@ -907,6 +992,7 @@
           homeView.hidden = true; detailView.hidden = true;
           var lv3 = document.getElementById("libraryView"); if (lv3) lv3.hidden = true;
           var hv3 = document.getElementById("historyView"); if (hv3) hv3.hidden = true;
+          hideExtraViews();
           var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
           var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
           document.getElementById("navHome").setAttribute("aria-pressed", "false");
@@ -1017,6 +1103,7 @@
         var uvv = document.getElementById("uploadView"); if (uvv) uvv.hidden = true;
         var lvv = document.getElementById("libraryView"); if (lvv) lvv.hidden = true;
         var hvv = document.getElementById("historyView"); if (hvv) hvv.hidden = true;
+        hideExtraViews();
         detailView.hidden = false;
         if (prevView !== "reader" || prevId !== book.id) window.scrollTo(0, 0);
         if (opts.fromHistory){
@@ -1622,7 +1709,6 @@
       }
       function openMenu(){
         if (menuOpen) return;
-        renderDrawerCats();
         menuOpen = true; paintDrawer();
         /* 菜单占一条历史记录：按返回先关菜单，不退出网站 */
         try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, menu: 1 }, "", location.pathname + location.search + location.hash); } catch (e) {}
@@ -1637,35 +1723,183 @@
       drawerMask.addEventListener("click", function(){ closeMenu(); });
       document.addEventListener("keydown", function(e){ if (e.key === "Escape" && menuOpen) closeMenu(); });
 
-      function catCount(cat){
-        return BOOKS.filter(function(b){ return cat === "all" || b.cat === cat; }).length;
+      /* ---------- 类别页：按书名/作者关键词归纳（可扩展，后续加书自动归类） ---------- */
+      var CAT_TAXONOMY = [
+        ["艺术", [
+          ["书法手迹", /手迹|书法/],
+          ["绘画与美术", /Drawing|Constructive Anatomy|Leonardo|Vasari|画谱|竹谱|芥子园|画徵|美术|绘画/i],
+          ["摄影", /照片选集|摄影/]
+        ]],
+        ["文学", [
+          ["古典小说", /红楼梦|水浒传|三国演义|西游记/],
+          ["外国文学", /傲慢与偏见|圣诞颂歌|奥斯汀|狄更斯/],
+          ["现代小说", /平凡的世界|活着|运河惊蛰|小说/],
+          ["诗词", /诗词选|诗词全集|诗词/]
+        ]],
+        ["政治", [
+          ["毛泽东著作", /毛泽东选集|毛泽东全集|毛泽东语录|毛主席语录|毛泽东文稿|毛泽东箴言|最高指示|论持久战|毛选的智慧|建国以来毛泽东/],
+          ["邓小平著作", /邓小平文选|邓小平讲话/],
+          ["江青作品", /江青/],
+          ["革命理论与文献", /共产党宣言|继续革命|阶级分析|官僚政治|经济伦理|习近平批评|无产中国|工人革命报|工革报|捍卫毛主席|文艺黑线|刘少奇.*汇编|王洪文|图鉴|马克思/]
+        ]],
+        ["历史", [
+          ["人物传记与回忆", /胡锦涛传|画传|传记|回忆录|日记|家书|自述|往事|最后岁月|闲来笔潭|毛远新|林抓陪|杨捍东|张钦礼|焦裕禄/],
+          ["地方史志", /县志|保定|兰考|碑林|井冈山/],
+          ["当代中国史", /文革|文化大革命|改开|改革历程|改革年代|紅太陽|红太阳|林彪|共和国的历程|中南海|今日简史|巨人的背影|权贵|废墟之上|不断革命|背叛马克思|中国农民|上海无产阶级|广西文化/]
+        ]],
+        ["社会", [
+          ["社会研究", /农民自杀|性学|社会.*研究/]
+        ]]
+      ];
+      function bookCategory(b){
+        var text = (b.title || "") + " " + (b.author || "");
+        for (var i = 0; i < CAT_TAXONOMY.length; i++){
+          var subs = CAT_TAXONOMY[i][1];
+          for (var j = 0; j < subs.length; j++){
+            if (subs[j][1].test(text)) return CAT_TAXONOMY[i][0] + " / " + subs[j][0];
+          }
+        }
+        return "其他 / 未分类";
       }
-      function renderDrawerCats(){
-        var box = document.getElementById("drawerCats");
-        box.innerHTML = [["all","全部"],["pub","公版经典"],["self","本站自编"]].map(function(c){
-          return '<button type="button" class="drawer-item" data-menu-cat="' + c[0] + '">' +
-            '<span class="grow">' + c[1] + '</span><span class="cnt">' + catCount(c[0]) + ' 本</span></button>';
-        }).join("");
-        Array.prototype.forEach.call(box.querySelectorAll("[data-menu-cat]"), function(btn){
-          btn.addEventListener("click", function(){
-            var cat = btn.getAttribute("data-menu-cat");
-            closeMenu(function(){
-              goHome(function(){
-                qInput.value = ""; state.q = "";
-                setShelfOnly(false); setCat(cat);
-                var cats = document.getElementById("cats");
-                cats.hidden = false;
-                document.getElementById("optsToggle").setAttribute("aria-expanded", "true");
-                window.scrollTo(0, 0);
-              });
-            });
-          });
+      function catGroupsData(){
+        var map = {};
+        BOOKS.forEach(function(b){
+          var c = bookCategory(b);
+          (map[c] = map[c] || []).push(b);
+        });
+        var order = CAT_TAXONOMY.map(function(g){ return g[0]; }).concat(["其他"]);
+        return order.filter(function(g){
+          return Object.keys(map).some(function(k){ return k.indexOf(g + " / ") === 0; });
+        }).map(function(g){
+          var subs = Object.keys(map).filter(function(k){ return k.indexOf(g + " / ") === 0; })
+            .sort().map(function(k){ return { name: k, sub: k.slice(g.length + 3), books: map[k] }; });
+          return { group: g, subs: subs };
         });
       }
+      var catSel = null;
+      function renderCats(){
+        var q = (document.getElementById("catSearch").value || "").trim();
+        var groups = catGroupsData();
+        var html = "", any = false;
+        groups.forEach(function(g){
+          var subs = g.subs.filter(function(x){ return !q || x.name.indexOf(q) >= 0 || g.group.indexOf(q) >= 0; });
+          if (!subs.length) return;
+          any = true;
+          html += '<div class="cat-group"><h3>' + esc(g.group) + '</h3>' + subs.map(function(x){
+            return '<button type="button" class="cat-sub" data-cat-name="' + esc(x.name) + '"><span>' + esc(x.sub) + '</span><span class="cnt">(' + x.books.length + ')</span></button>';
+          }).join("") + '</div>';
+        });
+        document.getElementById("catGroups").innerHTML = html;
+        document.getElementById("catEmpty").hidden = any;
+        Array.prototype.forEach.call(document.querySelectorAll("[data-cat-name]"), function(btn){
+          btn.addEventListener("click", function(){ showCatBooks(btn.getAttribute("data-cat-name")); });
+        });
+      }
+      function showCatBooks(name){
+        catSel = name;
+        var books = BOOKS.filter(function(b){ return bookCategory(b) === name; });
+        document.getElementById("catListBox").hidden = true;
+        document.getElementById("catBooksBox").hidden = false;
+        document.getElementById("catBooksTitle").textContent = name + "（" + books.length + " 本）";
+        var grid = document.getElementById("catGrid");
+        grid.innerHTML = books.map(cardHTML).join("");
+        bindCards(grid);
+        window.scrollTo(0, 0);
+      }
+      document.getElementById("catSearch").addEventListener("input", renderCats);
+      document.getElementById("catBack").addEventListener("click", function(){
+        catSel = null;
+        document.getElementById("catBooksBox").hidden = true;
+        document.getElementById("catListBox").hidden = false;
+        renderCats();
+      });
+      document.getElementById("catGoSearch").addEventListener("click", function(){
+        goHome(function(){ window.scrollTo(0, 0); var q = document.getElementById("q"); if (q) q.focus(); });
+      });
+
+      /* ---------- 简单视图（类别/图书请求/建议的更正） ---------- */
+      function showSimpleView(name, fromHistory){
+        if (!fromHistory){ saveViewScroll(); cancelRestore(); }
+        var er = document.getElementById("epubReader");
+        if (er && !er.hidden) closeEpubReader();
+        homeView.hidden = true; detailView.hidden = true;
+        ["uploadView","libraryView","historyView"].forEach(function(id){ var el = document.getElementById(id); if (el) el.hidden = true; });
+        hideExtraViews();
+        document.getElementById(name + "View").hidden = false;
+        if (name === "cats" && !catSel) renderCats();
+        window.scrollTo(0, 0);
+        if (fromHistory){ navView = name; navBookId = null; }
+        else navPush(name, null, "#" + name);
+      }
       document.getElementById("menuCats").addEventListener("click", function(){
-        var box = document.getElementById("drawerCats");
-        box.hidden = !box.hidden;
-        this.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+        closeMenu(function(){ catSel = null;
+          document.getElementById("catBooksBox").hidden = true;
+          document.getElementById("catListBox").hidden = false;
+          showSimpleView("cats", false); });
+      });
+      document.getElementById("menuRequest").addEventListener("click", function(){
+        closeMenu(function(){ showSimpleView("request", false); });
+      });
+      document.getElementById("menuFix").addEventListener("click", function(){
+        closeMenu(function(){ showSimpleView("fix", false); });
+      });
+
+      /* ---------- 表单转发到站长邮箱（FormSubmit，失败 mailto 兜底） ---------- */
+      var OWNER_EMAIL = "uhigihedud84@gmail.com";
+      function sendForm(subject, fields, msgEl, btn){
+        var body = Object.keys(fields).map(function(k){ return k + "：" + (fields[k] || "（未填）"); }).join("\n");
+        var mailto = "mailto:" + OWNER_EMAIL + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+        btn.disabled = true;
+        msgEl.hidden = false; msgEl.textContent = "正在发送…";
+        var payload = { _subject: subject, _template: "table" };
+        Object.keys(fields).forEach(function(k){ payload[k] = fields[k]; });
+        fetch("https://formsubmit.co/ajax/" + OWNER_EMAIL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify(payload)
+        }).then(function(r){ return r.json().catch(function(){ return {}; }); })
+        .then(function(d){
+          btn.disabled = false;
+          if (d && (d.success === "true" || d.success === true)){
+            msgEl.textContent = "发送成功，站长收到啦。谢谢你！";
+          } else {
+            msgEl.innerHTML = "在线发送没成功（可能站长邮箱还没激活）。点这里用你的邮箱发：<a href=\"" + mailto + "\">打开邮箱发送</a>";
+          }
+        }).catch(function(){
+          btn.disabled = false;
+          msgEl.innerHTML = "网络不通，在线发送失败。点这里用你的邮箱发：<a href=\"" + mailto + "\">打开邮箱发送</a>";
+        });
+      }
+      document.getElementById("requestForm").addEventListener("submit", function(e){
+        e.preventDefault();
+        if (document.getElementById("reqHoney").value) return;
+        sendForm("自由档案·图书请求：《" + document.getElementById("reqTitle").value.trim() + "》", {
+          "书名": document.getElementById("reqTitle").value.trim(),
+          "作者": document.getElementById("reqAuthor").value.trim(),
+          "说明": document.getElementById("reqNote").value.trim(),
+          "联系方式": document.getElementById("reqContact").value.trim()
+        }, document.getElementById("reqMsg"), document.getElementById("reqSubmit"));
+      });
+      document.getElementById("fixForm").addEventListener("submit", function(e){
+        e.preventDefault();
+        if (document.getElementById("fixHoney").value) return;
+        sendForm("自由档案·建议的更正：《" + document.getElementById("fixBook").value.trim() + "》", {
+          "哪本书": document.getElementById("fixBook").value.trim(),
+          "错在哪": document.getElementById("fixWrong").value.trim(),
+          "正确信息": document.getElementById("fixRight").value.trim(),
+          "联系方式": document.getElementById("fixContact").value.trim()
+        }, document.getElementById("fixMsg"), document.getElementById("fixSubmit"));
+      });
+
+      /* ---------- 域名区：保存访问信息 TXT ---------- */
+      document.getElementById("saveAccessInfo").addEventListener("click", function(){
+        var txt = "自由档案\n通往知识和文化的门户。人人皆可访问。\n\n访问地址：https://uhigihedud84-ai.github.io/ziyou-dangan/\n\n把这个文件存好，链接忘了打开它就能找到。\n";
+        var blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "ziyou-dangan.txt";
+        document.body.appendChild(a); a.click();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
       });
 
       var lastRandomId = "";
@@ -1709,6 +1943,7 @@
         homeView.hidden = true; detailView.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
         var hv = document.getElementById("historyView"); if (hv) hv.hidden = true;
+        hideExtraViews();
         document.getElementById("libraryView").hidden = false;
         renderLibrary();
         if (fromHistory) restoreScroll(viewScrollY.library, { container: document.getElementById("libGrid"), anchorId: viewAnchor.library });
@@ -1781,6 +2016,7 @@
         homeView.hidden = true; detailView.hidden = true;
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = true;
         var lv = document.getElementById("libraryView"); if (lv) lv.hidden = true;
+        hideExtraViews();
         document.getElementById("historyView").hidden = false;
         renderHistory();
         if (fromHistory) restoreScroll(viewScrollY.history, { container: document.getElementById("histList"), anchorId: viewAnchor.history });
@@ -1873,7 +2109,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261226b" defer></script>
+<script src="upload.js?v=20261226c" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
