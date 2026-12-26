@@ -347,6 +347,39 @@
       xhr.send(JSON.stringify(bodyObj));
     });
   }
+  function ghApi(token, apiPath, method, body) {
+    return fetch("https://api.github.com/repos/" + OWNER + "/" + REPO + "/" + apiPath, {
+      method: method || "GET", cache: "no-store",
+      headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        return { status: r.status, ok: r.ok, data: data };
+      });
+    }).catch(function () { return { status: 0, ok: false, data: { message: "网络中断" } }; });
+  }
+  function ghBlobUpload(token, b64, onProgress) {
+    return new Promise(function (resolve) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", "https://api.github.com/repos/" + OWNER + "/" + REPO + "/git/blobs");
+      xhr.setRequestHeader("Authorization", "Bearer " + token);
+      xhr.setRequestHeader("Accept", "application/vnd.github+json");
+      xhr.setRequestHeader("X-GitHub-Api-Version", "2022-11-28");
+      xhr.setRequestHeader("Content-Type", "application/json");
+      if (xhr.upload && onProgress) xhr.upload.onprogress = function (ev) {
+        if (ev.lengthComputable) onProgress(Math.round(ev.loaded / ev.total * 100));
+      };
+      xhr.onload = function () {
+        var data = {}; try { data = JSON.parse(xhr.responseText || "{}"); } catch (e) {}
+        resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, data: data });
+      };
+      xhr.onerror = function () { resolve({ status: 0, ok: false, data: { message: "网络中断" } }); };
+      xhr.timeout = 1800000;
+      xhr.ontimeout = function () { resolve({ status: 0, ok: false, data: { message: "上传超时" } }); };
+      xhr.send(JSON.stringify({ content: b64, encoding: "base64" }));
+    });
+  }
   function ghErr(res, what) {
     if (res.status === 401) return "令牌不对或已过期，重新生成一个再试。";
     if (res.status === 403 || res.status === 404) return what + "失败：令牌没授权到 ziyou-dangan 仓库，或没给 Contents 读写权限。按上面步骤检查。";
@@ -395,11 +428,11 @@
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
-      s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      s.src = "pdf.min.js";
       s.onload = function () {
         if (window.pdfjsLib) {
           window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-            "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+            "pdf.worker.min.js";
           resolve(window.pdfjsLib);
         } else reject(new Error("no pdfjs"));
       };
@@ -567,6 +600,11 @@
   function filenameMeta(name) {
     var t = String(name || "").replace(/\.(pdf|epub)$/i, "")
       .replace(/^[0-9０-９]+[\s._\-、．]*/, "").trim();
+    /* 剥掉常见后缀垃圾：[扫描版]【出版社】(2020)（第2版）等 */
+    t = t.replace(/[【\[][^】\]]*(扫描|影印|出版社|出版|版|社)[^】\]]*[】\]]/g, " ")
+         .replace(/[（(]\s*(19|20)\d{2}\s*[）)]/g, " ")
+         .replace(/[（(][^）)]*(第.+版|修订版|增订版|影印本|扫描版)[^）)]*[）)]/g, " ")
+         .replace(/\s+/g, " ").trim();
     var m;
     /* 作者《书名》 / 《书名》作者 / 《书名》- 作者 */
     if ((m = t.match(/^(.{2,20}?)\s*《([^》]{2,60})》\s*$/))) {
@@ -589,6 +627,18 @@
       var a2 = cleanMeta(m[2], true);
       if (a2 && !/\s/.test(a2)) return { title: cleanMeta(m[1]), author: a2 };
     }
+    /* 书名_作者著（先于作者_书名，否则会拆反） */
+    if ((m = t.match(/^(.{2,60}?)[_\s]+(.{2,20}?)(?:著|编著|主编|编|译)$/))) {
+      var a4 = cleanMeta(m[2], true);
+      if (a4) return { title: cleanMeta(m[1]), author: a4 };
+    }
+    /* 作者_书名 / 作者：书名 */
+    if ((m = t.match(/^(.{2,20}?)[_：:]\s*(.{2,60})$/))) {
+      var a3 = cleanMeta(m[1], true);
+      if (a3 && !/\s/.test(a3)) return { title: cleanMeta(m[2]), author: a3 };
+    }
+    /* 纯《书名》 */
+    if ((m = t.match(/^《([^》]{2,60})》$/))) return { title: cleanMeta(m[1]), author: "" };
     return { title: "", author: "" };
   }
   function epubMeta(file) {
@@ -614,7 +664,14 @@
         }
         return "";
       }
-      return { title: cleanMeta(first("title")), author: cleanMeta(first("creator"), true) };
+      var creators = [], els2 = doc.getElementsByTagName("*");
+      for (var j = 0; j < els2.length; j++) {
+        if ((els2[j].localName || "") === "creator") {
+          var cv = cleanMeta(els2[j].textContent, true);
+          if (cv && creators.indexOf(cv) < 0) creators.push(cv);
+        }
+      }
+      return { title: cleanMeta(first("title")), author: creators.slice(0, 3).join("、") };
     }).catch(function () { return { title: "", author: "" }; });
   }
   function pdfBytesToText(bytes) {
@@ -633,8 +690,8 @@
   function pdfMeta(file) {
     /* 只读头尾各1MB找 Info/XMP 元数据，大文件不整读、不卡 */
     var MB = 1024 * 1024;
-    var slices = [file.slice(0, MB)];
-    if (file.size > MB) slices.push(file.slice(Math.max(MB, file.size - MB)));
+    var slices = [file.slice(0, 2 * MB)];
+    if (file.size > 2 * MB) slices.push(file.slice(Math.max(2 * MB, file.size - 2 * MB)));
     return Promise.all(slices.map(function (b) { return b.arrayBuffer(); })).then(function (bufs) {
       var text = bufs.map(function (buf) {
         var u = new Uint8Array(buf), s = "";
@@ -664,10 +721,60 @@
         for (var j = 0; j < raw.length; j++) bs.push(raw.charCodeAt(j) & 0xFF);
         return pdfBytesToText(bs);
       }
+      var creators = [], cm, cre = /<dc:creator[^>]*>[\s\S]*?<\/dc:creator>/g, block;
+      while ((block = cre.exec(text))) {
+        var liRe = /<rdf:li[^>]*>([^<]+)<\/rdf:li>/g;
+        while ((cm = liRe.exec(block[0]))) {
+          var cv = cleanMeta(cm[1], true);
+          if (cv && creators.indexOf(cv) < 0) creators.push(cv);
+        }
+      }
       return {
         title: cleanMeta(xmp("title") || info("Title")),
-        author: cleanMeta(xmp("creator") || info("Author"), true)
+        author: creators.length ? creators.slice(0, 3).join("、") : cleanMeta(info("Author"), true)
       };
+    }).catch(function () { return { title: "", author: "" }; });
+  }
+  /* 首页文本层猜书名/作者：元数据缺失时用。前3页，最大字号行作书名候选，
+     “某某 著/编/译”“作者：某某”行作作者。扫描版无文本层就放弃，不编造。 */
+  function pdfFirstPagesMeta(file) {
+    return loadPdfJs().then(function (pdfjs) {
+      var url = URL.createObjectURL(file);
+      var done = function (v) { URL.revokeObjectURL(url); return v; };
+      return pdfjs.getDocument({ url: url, rangeChunkSize: 1024 * 1024, disableAutoFetch: true }).promise
+        .then(function (doc) {
+          var pages = Math.min(3, doc.numPages), lines = [];
+          var chain = Promise.resolve();
+          for (var pi = 1; pi <= pages; pi++) (function (pn) {
+            chain = chain.then(function () {
+              return doc.getPage(pn).then(function (page) {
+                return page.getTextContent().then(function (tc) {
+                  tc.items.forEach(function (it) {
+                    var txt = String(it.str || "").trim();
+                    if (txt) lines.push({ t: txt, h: Math.abs(it.transform[3] || it.height || 0), p: pn });
+                  });
+                });
+              }).catch(function () {});
+            });
+          })(pi);
+          return chain.then(function () {
+            if (doc.destroy) doc.destroy();
+            var author = "", i, m;
+            for (i = 0; i < lines.length && !author; i++) {
+              if ((m = lines[i].t.match(/^(?:作者|著者|编者)[:：]\s*(.{2,20})$/)) ||
+                  (m = lines[i].t.match(/^(.{2,16}?)\s*(?:著|编著|主编|编|译)$/))) {
+                author = cleanMeta(m[1], true);
+              }
+            }
+            var title = "", best = 0;
+            lines.forEach(function (ln) {
+              if (ln.p > 2 || ln.t.length < 2 || ln.t.length > 40) return;
+              if (/出版社|出版|印刷|发行|目录|序言|前言|ISBN|定价|版权/.test(ln.t)) return;
+              if (ln.h > best) { best = ln.h; title = cleanMeta(ln.t); }
+            });
+            return done({ title: title, author: author });
+          });
+        }).catch(function () { return done({ title: "", author: "" }); });
     }).catch(function () { return { title: "", author: "" }; });
   }
   function detectMeta(file) {
@@ -675,7 +782,13 @@
     var isEpub = /\.epub$/i.test(file.name) || file.type === "application/epub+zip";
     var p = isEpub ? epubMeta(file) : pdfMeta(file);
     return p.then(function (meta) {
-      return { title: meta.title || fromName.title, author: meta.author || fromName.author };
+      var out = { title: meta.title || fromName.title, author: meta.author || fromName.author };
+      if (!isEpub && (!out.title || !out.author)) {
+        return pdfFirstPagesMeta(file).then(function (fm) {
+          return { title: out.title || fm.title, author: out.author || fm.author };
+        });
+      }
+      return out;
     }).catch(function () { return fromName; });
   }
   /* 识别队列：最多3本同时读，批量选20本不卡手机 */
@@ -722,7 +835,7 @@
          （文件名沿用 .b64，内容是原始字节不是 base64 文本，条目 partRaw=1 标记；
          以前双重 base64 要多传78%，现在只多33%）。
          3 片并行传，单片失败只重试那片。下载/阅读时站内按 partRaw 拼回。 */
-      var CHUNK = 8 * 1024 * 1024;
+      var CHUNK = 16 * 1024 * 1024;
       var parts = file.size > 12 * 1024 * 1024 ? Math.ceil(file.size / CHUNK) : 0;
       var fname = "up-" + stamp + (parts ? ".b64" : "." + fmt);
       var path = (isEpub ? "epub/" : "pdf/") + fname;
@@ -739,7 +852,7 @@
         uploadP = (function () {
           /* 3 片并行：单连接常吃不满手机带宽，并行能明显提速；
              同分支并发写偶发 409/422，单片退避重试，不整本重来。 */
-          var CONC = 3;
+          var CONC = 4;
           var loaded = [], sizes = [];
           for (var i = 0; i < parts; i++) {
             sizes[i] = Math.min(file.size, (i + 1) * CHUNK) - i * CHUNK;
@@ -751,17 +864,21 @@
             for (var j = 0; j < parts; j++) done += loaded[j];
             onProgress(Math.min(100, Math.round(done / file.size * 100)));
           }
+          var blobShas = [];
           function uploadChunk(idx, attempt) {
-            /* 每片只读8MB进内存，130MB整文件不常驻 */
+            /* Git Data API: 分片先并行传成 blob（不碰分支、无并发提交冲突），
+               全部到齐后一次 tree+commit+更新分支。比逐片 Contents 提交
+               少 N-1 次提交往返和 409 重试，是大书提速关键。 */
             return file.slice(idx * CHUNK, Math.min(file.size, (idx + 1) * CHUNK)).arrayBuffer()
               .then(bufToB64Fast)
               .then(function (chunkB64) {
-                return ghUpload(token, path.replace(/\.b64$/, "." + (idx + 1) + ".b64"),
-                  { message: "上传《" + title + "》" + fmtLabel + " 分片" + (idx + 1) + "/" + parts,
-                    content: chunkB64, branch: BRANCH },
+                return ghBlobUpload(token, chunkB64,
                   function (pct) { loaded[idx] = sizes[idx] * pct / 100; report(); });
               }).then(function (res) {
-                if (res.ok) { loaded[idx] = sizes[idx]; report(); return res; }
+                if (res.ok && res.data && res.data.sha) {
+                  blobShas[idx] = res.data.sha; loaded[idx] = sizes[idx]; report(); return res;
+                }
+                if (res.ok) res = { status: 502, ok: false, data: { message: "blob 无 sha" } };
                 var retryable = res.status === 0 || res.status === 409 || res.status === 422 ||
                                 res.status === 429 || res.status >= 500;
                 if (retryable && attempt < 3) {
@@ -773,6 +890,39 @@
                 return res;
               });
           }
+          function commitBlobs(attempt) {
+            return ghApi(token, "git/ref/heads/" + BRANCH).then(function (ref) {
+              if (!ref.ok) return ref;
+              var headSha = ref.data.object.sha;
+              return ghApi(token, "git/commits/" + headSha).then(function (c) {
+                if (!c.ok) return c;
+                var tree = blobShas.map(function (sha, i) {
+                  return { path: path.replace(/\.b64$/, "." + (i + 1) + ".b64"),
+                           mode: "100644", type: "blob", sha: sha };
+                });
+                return ghApi(token, "git/trees", "POST",
+                  { base_tree: c.data.tree.sha, tree: tree }).then(function (tr) {
+                  if (!tr.ok) return tr;
+                  return ghApi(token, "git/commits", "POST", {
+                    message: "上传《" + title + "》" + fmtLabel + "（" + parts + " 分片）",
+                    tree: tr.data.sha, parents: [headSha]
+                  }).then(function (nc) {
+                    if (!nc.ok) return nc;
+                    return ghApi(token, "git/refs/heads/" + BRANCH, "PATCH",
+                      { sha: nc.data.sha, force: false }).then(function (up) {
+                      /* 分支被别人同时推进：拿新 head 重做 tree/commit，blob 不用重传 */
+                      if (!up.ok && attempt < 3 &&
+                          (up.status === 422 || up.status === 409)) {
+                        return new Promise(function (r) { setTimeout(r, 800 * (attempt + 1)); })
+                          .then(function () { return commitBlobs(attempt + 1); });
+                      }
+                      return up;
+                    });
+                  });
+                });
+              });
+            });
+          }
           return new Promise(function (resolve) {
             var next = 0, running = 0, finished = 0, firstFail = null;
             function pump() {
@@ -783,7 +933,10 @@
                     running--; finished++;
                     if (!res.ok && !firstFail) firstFail = res;
                     if (firstFail && running === 0) return resolve(firstFail);
-                    if (finished === parts) return resolve({ ok: true, status: 201, data: {} });
+                    if (finished === parts) {
+                      commitBlobs(0).then(resolve);
+                      return;
+                    }
                     pump();
                   });
                 })(next++);
@@ -1014,8 +1167,10 @@
       }).then(worker);
     }
     /* 有大书（>30MB）时只传一本，防两本大书分片编码同时占内存把手机撑爆 */
-    var workers = items.some(function (it) { return it.file.size > 30 * 1024 * 1024; })
-      ? [worker()] : [worker(), worker()];
+    var maxSize = Math.max.apply(null, items.map(function (it) { return it.file.size; }).concat([0]));
+    var nWorkers = maxSize > 80 * 1024 * 1024 ? 1 : (maxSize > 30 * 1024 * 1024 ? 2 : 3);
+    var workers = [];
+    for (var wi = 0; wi < nWorkers; wi++) workers.push(worker());
     return Promise.all(workers).then(function () {
       if (!doneEntries.length) return { added: [], skipped: [] };
       items.forEach(function (item) {
