@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261227a" />
+    <link rel="stylesheet" href="upload.css?v=20261227b" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -524,6 +524,9 @@
             <div class="up-field">
               <label for="upFile">PDF / EPUB / TXT / DOCX / MOBI 文件（可多选，每本最大 130 MB，一次最多 20 本）</label>
               <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub,text/plain,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/x-mobipocket-ebook,.mobi" multiple />
+              <p class="hint">书多的话也可以把书压缩成一个包一次导入：
+              <button type="button" class="up-zip-btn" id="upZipBtn">导入压缩包（.zip）</button>
+              <input type="file" id="upZip" accept="application/zip,.zip" hidden /></p>
             </div>
             <div class="up-field" id="upBatchBox" hidden>
               <label>批量上传清单（书名已按文件名填好，可以改；作者可不填）</label>
@@ -2288,7 +2291,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261227a" defer></script>
+<script src="upload.js?v=20261227b" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

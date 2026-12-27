@@ -1308,9 +1308,10 @@
       setStatus("已选 " + shown.length + " 本，检查书名后勾选确认，点批量上传。", "");
     }
   }
+  var zipFiles = null;   /* 导入压缩包解出的书，优先于 upFile；选普通文件时清掉 */
   function syncUploadMode() {
-    var files = Array.prototype.slice.call($("upFile").files || []);
-    var batch = files.length > 1;
+    var files = zipFiles || Array.prototype.slice.call($("upFile").files || []);
+    var batch = zipFiles ? files.length >= 1 : files.length > 1;
     $("upTitleField").hidden = batch;
     $("upAuthorField").hidden = batch;
     $("upDescField").hidden = batch;
@@ -1330,7 +1331,85 @@
       }
     }
   }
-  $("upFile").addEventListener("change", syncUploadMode);
+  $("upFile").addEventListener("change", function () { zipFiles = null; syncUploadMode(); });
+
+  /* ---------- 导入压缩包：解包后进现有批量清单 ---------- */
+  var MAX_ZIP_MB = 500;
+  var ZIP_MIME = { pdf: "application/pdf", epub: "application/epub+zip", txt: "text/plain",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    mobi: "application/x-mobipocket-ebook" };
+  function importZip(zipFile) {
+    if (batchRunning || submitBtn.disabled) { setStatus("正在上传，等传完再导入压缩包。", "err"); return; }
+    if (zipFile.size > MAX_ZIP_MB * 1024 * 1024) {
+      setStatus("压缩包超过 " + MAX_ZIP_MB + " MB，手机解不动，分成几个小包再导。", "err"); return;
+    }
+    var btn = $("upZipBtn"); if (btn) btn.disabled = true;
+    setStatus("正在解开压缩包…", "");
+    loadJsZipMulti().then(function (JSZip) { return JSZip.loadAsync(zipFile); }).then(function (zip) {
+      var names = Object.keys(zip.files).sort();
+      var books = [], skipped = 0, nested = 0;
+      names.forEach(function (name) {
+        var entry = zip.files[name];
+        var base = name.split("/").pop();
+        if (entry.dir || !base) return;
+        if (name.indexOf("__MACOSX/") === 0 || base.charAt(0) === ".") { skipped++; return; }
+        var m = base.toLowerCase().match(/\.(pdf|epub|txt|docx|mobi|zip)$/);
+        if (!m) { skipped++; return; }
+        if (m[1] === "zip") { nested++; return; }
+        books.push({ name: base, entry: entry, fmt: m[1] });
+      });
+      if (!books.length) {
+        throw new Error("包里没找到 PDF、EPUB、TXT、DOCX、MOBI 书文件" +
+          (nested ? "（里面还有压缩包，要先自己解开再导）" : "") + "。");
+      }
+      var overCount = Math.max(0, books.length - MAX_BATCH);
+      var take = books.slice(0, MAX_BATCH);
+      var files = [], total = 0, dropped = 0, huge = 0;
+      /* 逐个提取，不整包读进内存；解出总大小超上限就停，剩下的提示分包 */
+      var chain = Promise.resolve();
+      take.forEach(function (b, idx) {
+        chain = chain.then(function () {
+          if (total > MAX_ZIP_MB * 1024 * 1024) { dropped++; return; }
+          /* 单本大得离谱（>2倍上限）就不解出来占内存了，直接提示；
+             130~260MB 的照常解出进清单，按现有规则标记跳过 */
+          var unc = b.entry._data && b.entry._data.uncompressedSize;
+          if (unc && unc > MAX_MB * 2 * 1024 * 1024) { huge++; return; }
+          setStatus("正在解开压缩包… " + (idx + 1) + "/" + take.length, "");
+          return b.entry.async("blob").then(function (blob) {
+            if (!blob.size) { skipped++; return; }
+            total += blob.size;
+            files.push(new File([blob], b.name, { type: ZIP_MIME[b.fmt] || "" }));
+          }).catch(function () { skipped++; });
+        });
+      });
+      return chain.then(function () {
+        if (!files.length) throw new Error("包里的书都解不出来，换个包试试。");
+        zipFiles = files;
+        $("upFile").value = "";
+        syncUploadMode();
+        var notes = [];
+        if (overCount) notes.push("包里有 " + books.length + " 本，一次最多 " + MAX_BATCH + " 本，已先列前 " + MAX_BATCH + " 本，剩下 " + overCount + " 本下一批再导");
+        if (dropped) notes.push("解出的书太大了，有 " + dropped + " 本没导入，分包再导");
+        if (huge) notes.push("有 " + huge + " 本超过 " + (MAX_MB * 2) + " MB 太大了，没导入，先压缩再传");
+        if (nested) notes.push("包里还有 " + nested + " 个压缩包，没解（要先自己解开）");
+        if (skipped) notes.push("跳过了 " + skipped + " 个不是书的文件");
+        setStatus("已从压缩包导入 " + files.length + " 本，检查书名后勾选确认，点批量上传。" +
+          (notes.length ? "（" + notes.join("；") + "）" : ""), notes.length ? "err" : "");
+        var box = $("upBatchBox");
+        if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }).catch(function (err) {
+      setStatus(err && err.message ? err.message : "压缩包解不开，换个包试试。", "err");
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+  if ($("upZipBtn") && $("upZip")) {
+    $("upZipBtn").addEventListener("click", function () { $("upZip").click(); });
+    $("upZip").addEventListener("change", function () {
+      var f = $("upZip").files && $("upZip").files[0];
+      $("upZip").value = "";   /* 清掉，同个包能再选一次 */
+      if (f) importZip(f);
+    });
+  }
 
   function runBatch(token, cat, items) {
     /* 有限并行传文件（2 本同时），books.json 最后统一写一次，
@@ -1494,15 +1573,15 @@
   $("upForm").addEventListener("submit", function (e) {
     e.preventDefault();
     var token = tokenInput.value.trim();
-    var files = Array.prototype.slice.call($("upFile").files || []);
+    var files = zipFiles || Array.prototype.slice.call($("upFile").files || []);
     var cat = $("upCat").value;
 
     if (!token) return setStatus("先填 GitHub 令牌（上面有生成步骤）。", "err");
-    if (!files.length) return setStatus("先选 PDF、EPUB、TXT、DOCX 或 MOBI 文件。", "err");
+    if (!files.length) return setStatus("先选 PDF、EPUB、TXT、DOCX 或 MOBI 文件，或导入压缩包。", "err");
     if (!$("upRights").checked) return setStatus("请先勾选确认：这些书是自编或公版、可以公开。", "err");
     if (batchRunning) return setStatus("正在上传，等传完再点。", "err");
 
-    if (files.length > 1) {
+    if (zipFiles || files.length > 1) {
       saveToken(token);
       submitBatch(token, cat);
       return;

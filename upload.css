@@ -58,3 +58,5 @@
 .up-batch-desc summary{font-size:13px;color:var(--muted);cursor:pointer;padding:4px 0;min-height:32px}
 .up-batch-desc textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:14px;padding:9px 10px;outline:0;resize:vertical}
 .up-batch-desc textarea:focus{border-color:var(--teal)}
+.up-zip-btn{border:1px solid var(--teal);background:none;color:var(--teal);border-radius:8px;padding:7px 14px;font-size:13.5px;font-weight:600;cursor:pointer;min-height:38px;margin-left:4px}
+.up-zip-btn:disabled{opacity:.5;cursor:default}
