@@ -1236,6 +1236,8 @@
 
   /* ---------- 批量上传清单 ---------- */
   var MAX_BATCH = 20;
+  var zipFiles = null;   /* 导入压缩包当前批解出的书，优先于 upFile；选普通文件时清掉 */
+  var zipQueue = null;   /* 压缩包自动下一批队列：保留 zip 对象按批提取，不整包解出占内存 */
   var batchItems = [];   /* {file, titleEl, authorEl, stEl, barEl, retryBtn, state, entry, error} */
   var batchRunning = false;
   function setItemStatus(item, msg, cls, pct) {
@@ -1250,6 +1252,7 @@
   }
   function buildBatchList(files) {
     var box = $("upBatchBox"), listEl = $("upBatchList");
+    metaQueue.length = 0;   /* 旧清单的待识别作废，别拖慢新一批 */
     batchItems = [];
     listEl.innerHTML = "";
     var over = files.length > MAX_BATCH;
@@ -1302,13 +1305,15 @@
       }, descEl, descSum);
     });
     box.hidden = false;
-    if (over) {
+    if (zipQueue && zipQueue.total > MAX_BATCH) {
+      setStatus("压缩包共 " + zipQueue.total + " 本，分 " + zipTotalBatches() +
+        " 批自动传。现在是第 " + zipQueue.batchNo + " 批，检查书名后勾选确认点开始，后面每批自动接着传，别关页面别锁屏。", "");
+    } else if (over) {
       setStatus("一次最多传 " + MAX_BATCH + " 本，已先列出前 " + MAX_BATCH + " 本，剩下的下一批再传。", "err");
     } else {
       setStatus("已选 " + shown.length + " 本，检查书名后勾选确认，点批量上传。", "");
     }
   }
-  var zipFiles = null;   /* 导入压缩包解出的书，优先于 upFile；选普通文件时清掉 */
   function syncUploadMode() {
     var files = zipFiles || Array.prototype.slice.call($("upFile").files || []);
     var batch = zipFiles ? files.length >= 1 : files.length > 1;
@@ -1317,7 +1322,9 @@
     $("upDescField").hidden = batch;
     if (batch) {
       buildBatchList(files);
-      submitBtn.textContent = "批量上传 " + Math.min(files.length, MAX_BATCH) + " 本";
+      submitBtn.textContent = (zipQueue && zipQueue.total > MAX_BATCH)
+        ? "开始上传全部 " + zipQueue.total + " 本（分 " + zipTotalBatches() + " 批自动传）"
+        : "批量上传 " + Math.min(files.length, MAX_BATCH) + " 本";
     } else {
       $("upBatchBox").hidden = true;
       batchItems = [];
@@ -1331,13 +1338,43 @@
       }
     }
   }
-  $("upFile").addEventListener("change", function () { zipFiles = null; syncUploadMode(); });
+  $("upFile").addEventListener("change", function () {
+    if (batchRunning) { setStatus("正在上传，等传完再选文件。", "err"); return; }
+    zipFiles = null; zipQueue = null; syncUploadMode();
+  });
 
-  /* ---------- 导入压缩包：解包后进现有批量清单 ---------- */
+  /* ---------- 导入压缩包：排队分批自动传，每批 20 本传完自动下一批 ---------- */
   var MAX_ZIP_MB = 500;
   var ZIP_MIME = { pdf: "application/pdf", epub: "application/epub+zip", txt: "text/plain",
     docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     mobi: "application/x-mobipocket-ebook" };
+  function zipTotalBatches() {
+    if (!zipQueue) return 1;
+    var remain = zipQueue.books.length - zipQueue.cursor;
+    return zipQueue.batchNo + Math.ceil(remain / MAX_BATCH);
+  }
+  /* 按批提取：只解当前批的书（最多 20 本、解出总大小约 500MB 内），
+     传完这批文件就释放，下一批再解。超大本跳过计数，不占批内名额。 */
+  function extractZipBatch() {
+    var q = zipQueue, files = [], batchBytes = 0;
+    function step() {
+      if (files.length >= MAX_BATCH || q.cursor >= q.books.length) return Promise.resolve(files);
+      var b = q.books[q.cursor];
+      var unc = b.entry._data && b.entry._data.uncompressedSize;
+      if (unc && unc > MAX_MB * 2 * 1024 * 1024) { q.cursor++; q.skipped++; q.huge++; return step(); }
+      /* 单批解出别爆内存：这本加上会超约 500MB 就留到下一批（批里至少先有一本） */
+      if (files.length && unc && batchBytes + unc > MAX_ZIP_MB * 1024 * 1024) return Promise.resolve(files);
+      q.cursor++;
+      return b.entry.async("blob").then(function (blob) {
+        if (!blob.size) { q.skipped++; return step(); }
+        if (blob.size > MAX_MB * 2 * 1024 * 1024) { q.skipped++; q.huge++; return step(); }
+        batchBytes += blob.size;
+        files.push(new File([blob], b.name, { type: ZIP_MIME[b.fmt] || "" }));
+        return step();
+      }).catch(function () { q.skipped++; return step(); });
+    }
+    return step();
+  }
   function importZip(zipFile) {
     if (batchRunning || submitBtn.disabled) { setStatus("正在上传，等传完再导入压缩包。", "err"); return; }
     if (zipFile.size > MAX_ZIP_MB * 1024 * 1024) {
@@ -1362,38 +1399,26 @@
         throw new Error("包里没找到 PDF、EPUB、TXT、DOCX、MOBI 书文件" +
           (nested ? "（里面还有压缩包，要先自己解开再导）" : "") + "。");
       }
-      var overCount = Math.max(0, books.length - MAX_BATCH);
-      var take = books.slice(0, MAX_BATCH);
-      var files = [], total = 0, dropped = 0, huge = 0;
-      /* 逐个提取，不整包读进内存；解出总大小超上限就停，剩下的提示分包 */
-      var chain = Promise.resolve();
-      take.forEach(function (b, idx) {
-        chain = chain.then(function () {
-          if (total > MAX_ZIP_MB * 1024 * 1024) { dropped++; return; }
-          /* 单本大得离谱（>2倍上限）就不解出来占内存了，直接提示；
-             130~260MB 的照常解出进清单，按现有规则标记跳过 */
-          var unc = b.entry._data && b.entry._data.uncompressedSize;
-          if (unc && unc > MAX_MB * 2 * 1024 * 1024) { huge++; return; }
-          setStatus("正在解开压缩包… " + (idx + 1) + "/" + take.length, "");
-          return b.entry.async("blob").then(function (blob) {
-            if (!blob.size) { skipped++; return; }
-            total += blob.size;
-            files.push(new File([blob], b.name, { type: ZIP_MIME[b.fmt] || "" }));
-          }).catch(function () { skipped++; });
-        });
-      });
-      return chain.then(function () {
-        if (!files.length) throw new Error("包里的书都解不出来，换个包试试。");
+      zipQueue = { zip: zip, books: books, cursor: 0, total: books.length, batchNo: 1,
+        ok: 0, skipped: 0, failed: 0, huge: 0, failedTitles: [], seenTitles: {},
+        stopped: false, running: false, batchProcessed: false };
+      return extractZipBatch().then(function (files) {
+        if (!files.length) {
+          var huge0 = zipQueue.huge;
+          zipQueue = null;
+          throw new Error(huge0 ? "包里的书都超过 " + (MAX_MB * 2) + " MB 太大了，先压缩再传。"
+                                : "包里的书都解不出来，换个包试试。");
+        }
         zipFiles = files;
         $("upFile").value = "";
         syncUploadMode();
-        var notes = [];
-        if (overCount) notes.push("包里有 " + books.length + " 本，一次最多 " + MAX_BATCH + " 本，已先列前 " + MAX_BATCH + " 本，剩下 " + overCount + " 本下一批再导");
-        if (dropped) notes.push("解出的书太大了，有 " + dropped + " 本没导入，分包再导");
-        if (huge) notes.push("有 " + huge + " 本超过 " + (MAX_MB * 2) + " MB 太大了，没导入，先压缩再传");
+        var q = zipQueue, notes = [];
+        if (q.huge) notes.push("有 " + q.huge + " 本超过 " + (MAX_MB * 2) + " MB 太大了，会跳过");
         if (nested) notes.push("包里还有 " + nested + " 个压缩包，没解（要先自己解开）");
         if (skipped) notes.push("跳过了 " + skipped + " 个不是书的文件");
-        setStatus("已从压缩包导入 " + files.length + " 本，检查书名后勾选确认，点批量上传。" +
+        setStatus("已从压缩包导入 " + q.total + " 本" +
+          (q.total > MAX_BATCH ? "，分 " + zipTotalBatches() + " 批自动传，不用再导包" : "") +
+          "。检查书名后勾选确认，点开始上传，别关页面别锁屏。" +
           (notes.length ? "（" + notes.join("；") + "）" : ""), notes.length ? "err" : "");
         var box = $("upBatchBox");
         if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1409,6 +1434,118 @@
       $("upZip").value = "";   /* 清掉，同个包能再选一次 */
       if (f) importZip(f);
     });
+  }
+  if ($("upZipStop")) {
+    $("upZipStop").addEventListener("click", function () {
+      if (!zipQueue || !zipQueue.running) return;
+      zipQueue.stopped = true;
+      var b = $("upZipStop");
+      b.disabled = true; b.textContent = "正在停止，等当前批传完…";
+      setStatus("好，当前批传完就停，后面的先不传了。", "");
+    });
+  }
+  function zipProgressText(live) {
+    var q = zipQueue;
+    var processed = typeof live === "number" ? live : q.ok + q.skipped + q.failed;
+    return "压缩包自动传：第 " + q.batchNo + "/" + zipTotalBatches() + " 批，已处理 " +
+      processed + "/" + q.total + " 本（成功 " + q.ok + " 本），别关页面别锁屏…";
+  }
+  /* 等当前批识别完再传：识别队列一次一本、上传时暂停，
+     不等的话第 2 批起书名作者介绍还没识别就传出去了 */
+  function waitMetaIdle() {
+    return new Promise(function (resolve) {
+      var waited = 0;
+      (function check() {
+        if ((!metaQueue.length && !metaRunning) || waited >= 180000) return resolve();
+        waited += 300;
+        setTimeout(check, 300);
+      })();
+    });
+  }
+  function submitZipQueue(token, cat) {
+    var q = zipQueue;
+    q.running = true; q.stopped = false;
+    batchRunning = true;
+    submitBtn.disabled = true;
+    var stopBtn = $("upZipStop");
+    if (stopBtn) { stopBtn.hidden = false; stopBtn.disabled = false;
+      stopBtn.textContent = "停止自动传（当前批传完就停）"; }
+    var phase = "";
+    var progressTimer = setInterval(function () {
+      if (!q.running || q.stopped) return;
+      var live = q.ok + q.skipped + q.failed + batchItems.filter(function (i) {
+        return i.state === "done" || i.state === "skipped" ||
+               i.state === "failed" || i.state === "catalogue-failed";
+      }).length;
+      setStatus(zipProgressText(Math.min(live, q.total)) + phase, "");
+    }, 2000);
+    function finish(errMsg) {
+      clearInterval(progressTimer);
+      q.running = false;
+      batchRunning = false;
+      submitBtn.disabled = false;
+      if (stopBtn) stopBtn.hidden = true;
+      var processed = q.ok + q.skipped + q.failed;
+      var remain = Math.max(0, q.total - processed);
+      var failNote = q.failedTitles.length
+        ? "失败的是：" + q.failedTitles.slice(0, 5).map(function (t) { return "《" + t + "》"; }).join("") +
+          (q.failedTitles.length > 5 ? "等 " + q.failedTitles.length + " 本" : "") + "。"
+        : "";
+      if (errMsg) {
+        setStatus(errMsg + " 已成功 " + q.ok + " 本，还剩 " + remain + " 本没传，弄好再点开始会接着传。", "err");
+        submitBtn.textContent = "接着传剩下的 " + remain + " 本";
+      } else if (q.stopped) {
+        setStatus("已停止：成功 " + q.ok + " 本，跳过 " + q.skipped + " 本，失败 " + q.failed +
+          " 本，还剩 " + remain + " 本没传。再点开始会接着传。" + failNote, "err");
+        submitBtn.textContent = "接着传剩下的 " + remain + " 本";
+      } else {
+        setStatus("压缩包全部传完：成功 " + q.ok + " 本，跳过 " + q.skipped + " 本，失败 " +
+          q.failed + " 本。刷新首页就能看到。" + failNote, q.failed ? "err" : "ok");
+        zipQueue = null;   /* 传完了，清单留着看结果；再点走普通批量，已成功的会跳过 */
+        submitBtn.textContent = "批量上传 " + batchItems.length + " 本";
+      }
+    }
+    function loop() {
+      if (q.batchProcessed) {
+        if (q.stopped || q.cursor >= q.books.length) { finish(); return Promise.resolve(); }
+        q.batchNo++;
+        phase = " 正在解开下一批…";
+        setStatus(zipProgressText() + phase, "");
+        return extractZipBatch().then(function (files) {
+          if (!files.length) { finish(); return; }   /* 剩下的全是超大/解不开，已计数跳过 */
+          zipFiles = files;
+          q.batchProcessed = false;
+          buildBatchList(files);
+          return loop();
+        }).catch(function (err) {
+          finish(err && err.message ? err.message : "下一批解不开。");
+        });
+      }
+      if (q.batchNo > 1 && (metaQueue.length || metaRunning)) {
+        phase = " 正在识别这一批的书名作者介绍…";
+        setStatus(zipProgressText() + phase, "");
+        return waitMetaIdle().then(function () {
+          if (q.stopped) { finish(); return; }
+          return loop();
+        });
+      }
+      phase = "";
+      setStatus(zipProgressText(), "");
+      return submitBatch(token, cat, { queue: true, seenTitles: q.seenTitles }).then(function (r) {
+        q.ok += r.ok; q.skipped += r.skipped; q.failed += r.failed;
+        (r.failedTitles || []).forEach(function (t) {
+          if (q.failedTitles.indexOf(t) < 0) q.failedTitles.push(t);
+        });
+        q.batchProcessed = true;
+        /* 释放当前批文件内存（失败的留着，最后一批还能点重试） */
+        batchItems.forEach(function (it) { if (it.state !== "failed" && it.state !== "catalogue-failed") it.file = null; });
+        zipFiles = null;
+        return loop();
+      }).catch(function (err) {
+        finish(err && err.message ? err.message : "上传失败，检查网络后重试。");
+      });
+    }
+    return loop();
   }
 
   function runBatch(token, cat, items) {
@@ -1514,58 +1651,93 @@
       submitBtn.disabled = false;
     });
   }
-  function submitBatch(token, cat) {
-    /* 先校验：超限/重名/没书名的标出来跳过，其余才传 */
-    var seen = {};
+  function submitBatch(token, cat, opts) {
+    opts = opts || {};
+    /* 先校验：超限/重名/没书名的标出来跳过，其余才传。
+       队列模式 seenTitles 跨批共享，包里同名书只传第一本。 */
+    var seen = opts.seenTitles || {};
     var todo = [], skippedCount = 0;
+    var prevFailed = batchItems.filter(function (i) {
+      return i.state === "failed" || i.state === "catalogue-failed";
+    }).length;
+    function countSkip(item) {
+      if (opts.queue && item._qCounted) return;
+      item._qCounted = 1;
+      skippedCount++;
+    }
     batchItems.forEach(function (item) {
-      if (item.state === "done") { skippedCount++; return; }
+      if (item.state === "done") { if (!opts.queue) skippedCount++; return; }
       var title = item.titleEl.value.trim();
-      if (item.file.size > MAX_MB * 1024 * 1024) {
+      if (!item.file || item.file.size > MAX_MB * 1024 * 1024) {
         item.state = "skipped";
         setItemStatus(item, "超过 " + MAX_MB + " MB，跳过（先压缩再传）", "err");
-        skippedCount++; return;
+        countSkip(item); return;
       }
       if (!title) {
         item.state = "skipped";
         setItemStatus(item, "没填书名，跳过", "err");
-        skippedCount++; return;
+        countSkip(item); return;
       }
       if (seen[title] || (Z && Z.BOOKS.some(function (b) { return b.title === title; }))) {
         item.state = "skipped";
         setItemStatus(item, "站里已经有同名书，跳过", "err");
-        skippedCount++; return;
+        countSkip(item); return;
       }
       seen[title] = 1;
+      if (item._qCounted) { item._qCounted = 0; skippedCount--; }
       item.state = "wait";
       item.entry = null;
       setItemStatus(item, "等待上传", "");
       todo.push(item);
     });
     if (!todo.length) {
-      setStatus("没有能传的书（都超限、重名或没填书名），改好再点。", "err");
-      return Promise.resolve();
+      if (!opts.queue) setStatus("没有能传的书（都超限、重名或没填书名），改好再点。", "err");
+      return Promise.resolve({ ok: 0, skipped: skippedCount, failed: -prevFailed, failedTitles: [] });
     }
-    batchRunning = true;
-    submitBtn.disabled = true;
-    setStatus("正在批量上传 " + todo.length + " 本，别关页面…", "");
+    if (!opts.queue) {
+      batchRunning = true;
+      submitBtn.disabled = true;
+      setStatus("正在批量上传 " + todo.length + " 本，别关页面…", "");
+    }
     /* 先验令牌：令牌不对就整批停下说清楚，别一本本失败 */
+    var tokenOk = false;
     return fetchBooks(token).then(function () {
+      tokenOk = true;
       return runBatch(token, cat, todo);
     }).then(function (res) {
       var ok = res ? res.added.length : 0;
-      var failed = batchItems.filter(function (i) {
+      var failedItems = batchItems.filter(function (i) {
         return i.state === "failed" || i.state === "catalogue-failed";
-      }).length;
-      setStatus("批量上传完成：成功 " + ok + " 本" +
-        (skippedCount ? "，跳过 " + skippedCount + " 本" : "") +
-        (failed ? "，失败 " + failed + " 本（点每本下面的重试）" : "") +
-        "。刷新首页就能看到。", failed ? "err" : "ok");
+      });
+      if (!opts.queue) {
+        setStatus("批量上传完成：成功 " + ok + " 本" +
+          (skippedCount ? "，跳过 " + skippedCount + " 本" : "") +
+          (failedItems.length ? "，失败 " + failedItems.length + " 本（点每本下面的重试）" : "") +
+          "。刷新首页就能看到。", failedItems.length ? "err" : "ok");
+      }
+      return { ok: ok, skipped: skippedCount, failed: failedItems.length - prevFailed,
+               failedTitles: failedItems.map(function (i) { return i.titleEl.value.trim(); }) };
     }).catch(function (err) {
-      setStatus(err && err.message ? err.message : "批量上传失败，检查网络后重试。", "err");
-    }).then(function () {
-      batchRunning = false;
-      submitBtn.disabled = false;
+      if (!tokenOk) throw err;   /* 令牌/网络问题：整队停下，队列那边报还剩几本 */
+      /* 文件传了但书目没加上：这批算失败跳过，不卡住整队 */
+      var failedItems = batchItems.filter(function (i) {
+        return i.state === "failed" || i.state === "catalogue-failed";
+      });
+      if (!opts.queue) {
+        setStatus(err && err.message ? err.message : "批量上传失败，检查网络后重试。", "err");
+      }
+      return { ok: 0, skipped: skippedCount, failed: failedItems.length - prevFailed,
+               failedTitles: failedItems.map(function (i) { return i.titleEl.value.trim(); }) };
+    }).then(function (r) {
+      if (!opts.queue) { batchRunning = false; submitBtn.disabled = false; }
+      return r;
+    }, function (err) {
+      if (!opts.queue) {
+        batchRunning = false; submitBtn.disabled = false;
+        setStatus(err && err.message ? err.message : "批量上传失败，检查网络后重试。", "err");
+        return { ok: 0, skipped: skippedCount, failed: 0, failedTitles: [] };
+      }
+      throw err;
     });
   }
 
@@ -1581,6 +1753,11 @@
     if (!$("upRights").checked) return setStatus("请先勾选确认：这些书是自编或公版、可以公开。", "err");
     if (batchRunning) return setStatus("正在上传，等传完再点。", "err");
 
+    if (zipQueue) {
+      saveToken(token);
+      submitZipQueue(token, cat);
+      return;
+    }
     if (zipFiles || files.length > 1) {
       saveToken(token);
       submitBatch(token, cat);

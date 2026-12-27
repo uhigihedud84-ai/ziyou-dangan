@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261227b" />
+    <link rel="stylesheet" href="upload.css?v=20261227c" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -554,6 +554,7 @@
             <label class="up-check"><input type="checkbox" id="upRights" />
               <span>我确认：这些书是我自编的，或版权已过期的公版书，可以公开给大家下载。</span></label>
             <button type="submit" class="up-submit" id="upSubmit">上传并加进书目</button>
+            <button type="button" class="up-stop" id="upZipStop" hidden>停止自动传（当前批传完就停）</button>
             <p class="up-status" id="upStatus" role="status"></p>
           </form>
           <div class="up-manage">
@@ -2291,7 +2292,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261227b" defer></script>
+<script src="upload.js?v=20261227c" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
