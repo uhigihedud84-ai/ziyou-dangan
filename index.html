@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261228d" />
+    <link rel="stylesheet" href="upload.css?v=20261228e" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -138,6 +138,15 @@
       .notice-pub-send{background:var(--btn);color:#fff;border:0;border-radius:8px;padding:9px 22px;font-size:14px;cursor:pointer;font-weight:600}
       .notice-pub-send[disabled]{opacity:.55;cursor:default}
       .notice-pub-status{color:var(--muted);font-size:13px;margin-top:8px;line-height:1.5}
+      .notice-manage{margin-top:16px}
+      .notice-manage h3{margin:0 0 6px;font-size:15px}
+      .notice-manage-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+      .notice-manage-row:last-child{border-bottom:0}
+      .notice-manage-main{flex:1;min-width:0}
+      .notice-del{flex:none;background:none;border:1px solid var(--line);color:#e5484d;border-radius:8px;padding:6px 14px;font-size:13px;cursor:pointer}
+      .notice-del[disabled]{opacity:.55;cursor:default}
+      .notice-fold-arrow{display:inline-block;transition:transform .2s ease}
+      .notice-fold-toggle[aria-expanded="true"] .notice-fold-arrow{transform:rotate(90deg)}
       @media (prefers-reduced-motion: reduce){ .notice-panel{transition:none} }
 
       /* 标语 + 横幅 */
@@ -604,7 +613,10 @@
             <p class="up-status" id="delStatus" role="status"></p>
           </div>
           <div class="notice-pub" id="noticePub">
-            <h2>发通知</h2>
+            <button type="button" class="up-manage-toggle notice-fold-toggle" id="noticeFoldToggle" aria-expanded="false">
+              <span>发通知</span><span class="up-manage-arrow notice-fold-arrow" aria-hidden="true">›</span>
+            </button>
+            <div id="noticeFoldBody" hidden>
             <p class="up-sub">发出去的通知会出现在顶栏铃铛里，日期自动填当天。用上面同一个令牌。</p>
             <div class="up-field">
               <label for="noticeTitle">通知标题</label>
@@ -616,6 +628,11 @@
             </div>
             <button type="button" class="notice-pub-send" id="noticeSend">发布通知</button>
             <p class="notice-pub-status" id="noticePubStatus" role="status"></p>
+            <div class="notice-manage">
+              <h3>已有通知</h3>
+              <div id="noticeManageList"><p class="up-sub">正在读取…</p></div>
+            </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1959,18 +1976,92 @@
         closeNotice();
       });
       document.addEventListener("keydown", function(e){ if (e.key === "Escape" && noticeOpen) closeNotice(); });
-      function mergeNotices(list){
-        if (!Array.isArray(list)) return;
-        var byId = {};
-        NOTICES.forEach(function(n){ byId[n.id] = n; });
-        list.forEach(function(n){
-          if (n && typeof n.id === "number" && n.title) byId[n.id] = n;
+      function renderNoticeManage(){
+        var box = document.getElementById("noticeManageList");
+        if (!box) return;
+        box.textContent = "";
+        if (!NOTICES.length){
+          var empty = document.createElement("p");
+          empty.className = "up-sub";
+          empty.textContent = "暂时没有通知。";
+          box.appendChild(empty);
+          return;
+        }
+        NOTICES.forEach(function(n){
+          var row = document.createElement("div");
+          row.className = "notice-manage-row";
+          var main = document.createElement("div");
+          main.className = "notice-manage-main";
+          var t = document.createElement("div");
+          t.className = "notice-title";
+          t.textContent = n.title;
+          main.appendChild(t);
+          var d = document.createElement("div");
+          d.className = "notice-date";
+          d.textContent = n.date || "";
+          main.appendChild(d);
+          var del = document.createElement("button");
+          del.type = "button";
+          del.className = "notice-del";
+          del.textContent = "删除";
+          del.addEventListener("click", function(){ deleteNotice(n, del); });
+          row.appendChild(main);
+          row.appendChild(del);
+          box.appendChild(row);
         });
-        NOTICES = Object.keys(byId).map(function(k){ return byId[k]; })
-          .sort(function(a, b){ return b.id - a.id; });
+      }
+      /* 发通知区块折叠：默认收起，和“我上传的书”一样点开才显示 */
+      var noticeFoldToggle = document.getElementById("noticeFoldToggle");
+      if (noticeFoldToggle) noticeFoldToggle.addEventListener("click", function(){
+        var body = document.getElementById("noticeFoldBody");
+        var open = body.hidden;
+        body.hidden = !open;
+        noticeFoldToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) renderNoticeManage();
+      });
+      function noticeDeletedIds(){
+        try {
+          var a = JSON.parse(localStorage.getItem("ziyou_notices_deleted_v1") || "[]");
+          return Array.isArray(a) ? a : [];
+        } catch (e) { return []; }
+      }
+      function saveNotices(){
         try { localStorage.setItem("ziyou_notices_cache_v1", JSON.stringify(NOTICES)); } catch (e) {}
         renderNotices();
+        renderNoticeManage();
         paintNoticeDot();
+      }
+      /* authoritative=true：以仓库 notices.json 为准整体替换，删掉的通知不会再冒出来；
+         但本地刚发布、还没部署到的（id 比仓库里最大还大）先保留。
+         本机删过的 id 记在 localStorage，旧缓存/旧部署也不会把它带回来。 */
+      function mergeNotices(list, authoritative){
+        if (!Array.isArray(list)) return;
+        var deleted = noticeDeletedIds();
+        var clean = list.filter(function(n){
+          return n && typeof n.id === "number" && n.title && deleted.indexOf(n.id) < 0;
+        });
+        if (authoritative){
+          var maxRemote = 0;
+          clean.forEach(function(n){ if (n.id > maxRemote) maxRemote = n.id; });
+          var pendingIds = [];
+          try { pendingIds = JSON.parse(localStorage.getItem("ziyou_notices_pending_v1") || "[]"); } catch (e) {}
+          if (!Array.isArray(pendingIds)) pendingIds = [];
+          var pending = NOTICES.filter(function(n){
+            return n.id > maxRemote && deleted.indexOf(n.id) < 0 && pendingIds.indexOf(n.id) >= 0;
+          });
+          /* 仓库里已经有了的待部署通知，清掉标记 */
+          var stillPending = pending.map(function(n){ return n.id; });
+          try { localStorage.setItem("ziyou_notices_pending_v1", JSON.stringify(stillPending)); } catch (e) {}
+          NOTICES = pending.concat(clean);
+        } else {
+          var byId = {};
+          NOTICES.forEach(function(n){ byId[n.id] = n; });
+          clean.forEach(function(n){ byId[n.id] = n; });
+          NOTICES = Object.keys(byId).map(function(k){ return byId[k]; })
+            .filter(function(n){ return deleted.indexOf(n.id) < 0; });
+        }
+        NOTICES.sort(function(a, b){ return b.id - a.id; });
+        saveNotices();
       }
       /* 先用本地缓存（刚发布还没部署完也不会丢），再拉仓库 notices.json 合并 */
       try {
@@ -1978,6 +2069,7 @@
         if (Array.isArray(cachedNotices) && cachedNotices.length) mergeNotices(cachedNotices);
       } catch (e) {}
       renderNotices();
+      renderNoticeManage();
       paintNotice();
       paintNoticeDot();
       ["notices.json?t=" + Date.now(),
@@ -1985,7 +2077,7 @@
       ].forEach(function(url){
         fetch(url, { cache: "no-store" }).then(function(r){
           return r.ok ? r.json() : null;
-        }).then(function(list){ if (list) mergeNotices(list); }).catch(function(){});
+        }).then(function(list){ if (list) mergeNotices(list, true); }).catch(function(){});
       });
 
       /* 发通知（上传页底部）：复用上传令牌，只发 api.github.com，
@@ -2032,8 +2124,9 @@
               ? "令牌不对或没权限，检查上传页填的令牌。"
               : "读取通知失败（" + meta.status + "），检查网络后重试。");
           }
-          var maxId = 0;
+          var maxId = noticeMaxId();
           list.forEach(function(n){ if (n && n.id > maxId) maxId = n.id; });
+          noticeDeletedIds().forEach(function(id){ if (id > maxId) maxId = id; });
           var now = new Date();
           var item = {
             id: maxId + 1,
@@ -2058,6 +2151,58 @@
           });
         });
       }
+      function deleteNoticeRemote(id, token, retried){
+        return noticeGh(token, "GET").then(function(meta){
+          if (!meta.ok || !meta.data || !meta.data.content){
+            throw new Error(meta.status === 401 || meta.status === 403
+              ? "令牌不对或没权限，检查上传页填的令牌。"
+              : "读取通知失败（" + meta.status + "），检查网络后重试。");
+          }
+          var list;
+          try {
+            list = JSON.parse(decodeURIComponent(escape(atob(String(meta.data.content).replace(/\n/g, "")))));
+          } catch (e) { list = []; }
+          if (!Array.isArray(list)) list = [];
+          var next = list.filter(function(n){ return !(n && n.id === id); });
+          if (next.length === list.length) return; /* 仓库里已经没有这条，算删好了 */
+          var payload = {
+            message: "删除通知",
+            content: noticeB64(JSON.stringify(next)),
+            branch: "main",
+            sha: meta.data.sha
+          };
+          return noticeGh(token, "PUT", payload).then(function(res){
+            if (res.ok) return;
+            if ((res.status === 409 || res.status === 422) && !retried)
+              return deleteNoticeRemote(id, token, true);
+            throw new Error(res.status === 401 || res.status === 403
+              ? "令牌不对或没权限，检查上传页填的令牌。"
+              : "删除失败（" + res.status + "），稍后重试。");
+          });
+        });
+      }
+      function deleteNotice(n, btn){
+        var status = document.getElementById("noticePubStatus");
+        var token = noticeToken() || (document.getElementById("upToken") || {}).value || "";
+        token = String(token).trim();
+        if (!token){ status.textContent = "还没填令牌，先在上面填好 GitHub 令牌再删除。"; return; }
+        if (!window.confirm("删掉这条通知？\n\n" + n.title)) return;
+        btn.disabled = true;
+        btn.textContent = "删除中…";
+        status.textContent = "正在删除…";
+        deleteNoticeRemote(n.id, token, false).then(function(){
+          var deleted = noticeDeletedIds();
+          if (deleted.indexOf(n.id) < 0) deleted.push(n.id);
+          try { localStorage.setItem("ziyou_notices_deleted_v1", JSON.stringify(deleted)); } catch (e) {}
+          NOTICES = NOTICES.filter(function(x){ return x.id !== n.id; });
+          saveNotices();
+          status.textContent = "删好了，铃铛里也没有了。其他人等网站部署完也看不到。";
+        }).catch(function(err){
+          btn.disabled = false;
+          btn.textContent = "删除";
+          status.textContent = err && err.message ? err.message : "删除失败，检查网络后重试。";
+        });
+      }
       var noticeSendBtn = document.getElementById("noticeSend");
       if (noticeSendBtn) noticeSendBtn.addEventListener("click", function(){
         var status = document.getElementById("noticePubStatus");
@@ -2071,6 +2216,12 @@
         noticeSendBtn.disabled = true;
         status.textContent = "正在发布…";
         publishNotice(title, (bodyEl.value || "").trim(), token, false).then(function(item){
+          try {
+            var pend = JSON.parse(localStorage.getItem("ziyou_notices_pending_v1") || "[]");
+            if (!Array.isArray(pend)) pend = [];
+            if (pend.indexOf(item.id) < 0) pend.push(item.id);
+            localStorage.setItem("ziyou_notices_pending_v1", JSON.stringify(pend));
+          } catch (e) {}
           mergeNotices([item]);
           try { localStorage.setItem("ziyou_notices_read_v1", String(noticeMaxId())); } catch (e) {}
           paintNoticeDot();
@@ -2568,7 +2719,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261228d" defer></script>
+<script src="upload.js?v=20261228e" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
