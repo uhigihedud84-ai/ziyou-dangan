@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261228f" />
+    <link rel="stylesheet" href="upload.css?v=20261228g" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -578,6 +578,7 @@
             <div class="up-field">
               <label for="upToken">GitHub 令牌</label>
               <input type="password" id="upToken" autocomplete="off" placeholder="github_pat_ 开头的那串" />
+              <p class="hint">新上传的书存在新仓库 ziyou-dangan-2（旧书还在原仓库）。令牌要同时授权 ziyou-dangan 和 ziyou-dangan-2 两个仓库、Contents 读写；旧令牌去 GitHub 设置里把新仓库加上，或重新生成一个。</p>
               <p class="hint"><label style="display:inline;font-weight:400"><input type="checkbox" id="upRemember" /> 在这台设备记住令牌</label>
               <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
             </div>
@@ -1291,11 +1292,11 @@
               '<span id="shelfBtnText">' + (inShelf ? "已加入书架，点此移出" : "加入书架") + '</span>' +
               '<span aria-hidden="true">▾</span></button>' +
             '<div class="dl-row">' +
-              '<a class="dl-main" data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
+              '<a class="dl-main" data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
               '<button type="button" class="dl-menu-btn" id="dlMenuBtn" aria-label="更多下载选项" aria-expanded="false">⋮</button>' +
               '<div class="dl-menu" id="dlMenu" hidden>' +
-                '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
-                (fmt !== "pdf" ? '' : '<a href="' + esc(book.pdf) + '" data-native="1" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '">' + ICON.file + '在浏览器打开 PDF</a>') +
+                '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
+                (fmt !== "pdf" ? '' : '<a href="' + esc(book.pdf) + '" data-native="1" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.file + '在浏览器打开 PDF</a>') +
                 '<a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + ICON.shield + '去来源网站（' + esc(book.sourceLabel) + '）</a>' +
               '</div>' +
             '</div>' +
@@ -1492,21 +1493,24 @@
          正文卡住就无限「正在准备」；cdn.jsdelivr.net 国内也常打不开。
          现在本站/镜像同时开跑（错峰2秒加路，省流量），谁先下完用谁，
          正文12秒没新数据就掐掉那条路，带进度回调。 */
-      window.__bookSources = function(path){
+      /* 分片：新书文件在 ziyou-dangan-2（条目 repo 标记），旧书在主仓库。
+         新仓库没开 Pages、本站相对路径没有新书，只走镜像/raw 多路竞速。 */
+      window.__bookSources = function(path, repo){
         var enc = path.split("/").map(encodeURIComponent).join("/");
-        return [
-          path,
-          "https://cdn.statically.io/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
-          "https://gcore.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
-          "https://testingcf.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
-          "https://fastly.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
-          "https://cdn.jsdelivr.net/gh/uhigihedud84-ai/ziyou-dangan@main/" + enc,
-          "https://raw.githubusercontent.com/uhigihedud84-ai/ziyou-dangan/main/" + enc
+        var r = (repo && repo !== "ziyou-dangan") ? repo : "ziyou-dangan";
+        var mirrors = [
+          "https://cdn.statically.io/gh/uhigihedud84-ai/" + r + "@main/" + enc,
+          "https://gcore.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
+          "https://testingcf.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
+          "https://fastly.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
+          "https://cdn.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
+          "https://raw.githubusercontent.com/uhigihedud84-ai/" + r + "/main/" + enc
         ];
+        return r === "ziyou-dangan" ? [path].concat(mirrors) : mirrors;
       };
       window.__fetchBytes = function(path, onProgress, opts){
         opts = opts || {};
-        var sources = window.__bookSources(path);
+        var sources = window.__bookSources(path, opts.repo);
         var attempt = function(url, state, ctrls){
           return new Promise(function(resolve, reject){
             var ctrl = ("AbortController" in window) ? new AbortController() : null;
@@ -1581,8 +1585,8 @@
         });
       };
       /* 只探哪条路通（Range 0-0），给打开 PDF 本身选最快源 */
-      window.__probeSource = function(path){
-        var sources = window.__bookSources(path);
+      window.__probeSource = function(path, repo){
+        var sources = window.__bookSources(path, repo);
         return new Promise(function(resolve, reject){
           var settled = false, fails = 0, ctrls = [];
           sources.slice(0, 5).forEach(function(url, i){
@@ -1631,7 +1635,7 @@
         for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
         return out;
       };
-      window.__fetchLegacyB64 = function(path, onProgress){
+      window.__fetchLegacyB64 = function(path, onProgress, repo){
         var base = path.replace(/\.b64$/, "");
         var dec = function(buf){ return new TextDecoder().decode(buf).replace(/\s/g, ""); };
         var report = function(pct, bytes, note){
@@ -1644,7 +1648,7 @@
               got[i] = g; if (t) tot[i] = t;
               var sum = got[0] + got[1], ts = tot[0] + tot[1];
               if (ts) report(sum / ts * 100); else report(null, sum);
-            }, { noRetry: true }).then(function(x){
+            }, { noRetry: true, repo: repo }).then(function(x){
               txt[i] = dec(x.buf); if (tot[i]) got[i] = tot[i];
             });
           };
@@ -1654,7 +1658,7 @@
           var t = "", i = 0;
           var step = function(){
             i++;
-            return window.__fetchBytes(base + "." + i + ".b64", null, { noRetry: true, timeoutMs: 45000 }).then(function(x){
+            return window.__fetchBytes(base + "." + i + ".b64", null, { noRetry: true, timeoutMs: 45000, repo: repo }).then(function(x){
               var ct = dec(x.buf);
               if (/up-artvasari$/.test(base)) ct = ct.split("").reverse().join("");
               t += ct; report(null, t.length, "第 " + i + " 片");
@@ -1666,14 +1670,14 @@
         var fetchWhole = function(){
           return window.__fetchBytes(path, function(g, t){
             if (t) report(g / t * 100); else report(null, g);
-          }, { noRetry: true }).then(function(x){
+          }, { noRetry: true, repo: repo }).then(function(x){
             var t = dec(x.buf);
             if (t === "split") return fetchAB();
             return t;
           });
         };
         var probe = function(p){
-          return Promise.race([window.__probeSource(p),
+          return Promise.race([window.__probeSource(p, repo),
             new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("probe timeout")); }, 10000); })]);
         };
         return new Promise(function(resolve, reject){
@@ -1762,7 +1766,7 @@
             var i = nx++;
             return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
               if (onPct) onPct(Math.min(99, Math.round((doneParts + (total ? got / total : 0)) / nR * 100)));
-            }).then(function(x){
+            }, { repo: book.repo }).then(function(x){
               bufs[i] = x.buf; doneParts++;
               if (onPct) onPct(Math.min(99, Math.round(doneParts / nR * 100)));
               return worker();
@@ -1778,11 +1782,11 @@
         if (/\.b64$/.test(path)){
           return window.__fetchLegacyB64(path, function(pct){
             if (onPct && pct != null) onPct(pct);
-          }).then(function(t){ return window.__b64ToBytes(t).buffer; });
+          }, book.repo).then(function(t){ return window.__b64ToBytes(t).buffer; });
         }
         return window.__fetchBytes(path, function(got, total){
           if (onPct && total) onPct(Math.min(99, Math.round(got / total * 100)));
-        }).then(function(x){ return x.buf; });
+        }, { repo: book.repo }).then(function(x){ return x.buf; });
       }
       function openEpubReader(book, btn, opts){
         opts = opts || {};
@@ -1938,7 +1942,7 @@
             var i = nx++;
             return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
               setLabel("正在准备 " + Math.min(99, Math.round((doneParts + (total ? got / total : 0)) / nR * 100)) + "%");
-            }).then(function(x){
+            }, { repo: book.repo }).then(function(x){
               bufs[i] = x.buf; doneParts++;
               setLabel("正在准备 " + Math.min(99, Math.round(doneParts / nR * 100)) + "%");
               return worker();
@@ -1956,7 +1960,7 @@
           setLabel("正在准备…");
           window.__fetchLegacyB64(path, function(pct, bytes, note){
             setLabel(pct != null ? "正在准备 " + pct + "%" : "正在准备…" + (note ? " " + note : ""));
-          }).then(function(t){
+          }, book.repo).then(function(t){
             var out = window.__b64ToBytes(t);
             if (btn) btn.innerHTML = orig;
             window.location = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
@@ -1966,7 +1970,9 @@
         /* 直存书：直接打开本站 PDF 本身（原来的形式，浏览器边下边看）。
            不再先探路选镜像：探路只测响应头，镜像在国内常是头通、正文卡，
            选过去反而打不开；占位新页在桌面 APP 里也容易白屏。 */
-        var abs = new URL(path, location.href).href;
+        var abs = (book.repo && book.repo !== "ziyou-dangan")
+          ? "https://cdn.statically.io/gh/uhigihedud84-ai/" + book.repo + "@main/" + path.split("/").map(encodeURIComponent).join("/")
+          : new URL(path, location.href).href;
         if (!window.open(abs, "_blank")) window.location = abs;
       }
 
@@ -2742,9 +2748,10 @@
 document.addEventListener('click',async function(e){
  var a=e.target.closest('a[href$=".b64"],a[href^="pdf/up-"],a[href^="epub/up-"],a[href^="txt/up-"],a[href^="docx/up-"],a[href^="mobi/up-"]'); if(!a) return;
  var href=a.getAttribute('href');
+ var repo=a.getAttribute('data-repo')||'';
  var isDl=a.hasAttribute('download');
  /* 直存小书下载：不拦截，让浏览器自己下（自带进度，不卡「正在准备」） */
- if(isDl && !/\.b64$/.test(href)){
+ if(isDl && !/\.b64$/.test(href) && !repo){
    if(window.__recordDownload)window.__recordDownload(a.getAttribute('data-book-id'));
    return;
  }
@@ -2764,7 +2771,7 @@ document.addEventListener('click',async function(e){
   if(a.getAttribute('data-native')==='1' && !/\.b64$/.test(href)){
     /* 在浏览器打开：探最快源直接跳，不先整本下载 */
     setLabel('正在找最快的路…');
-    var u=await window.__probeSource(href);
+    var u=await window.__probeSource(href,repo);
     window.location=u; a.innerHTML=orig; return;
   }
   if(a.getAttribute('data-raw')==='1'){
@@ -2774,7 +2781,7 @@ document.addEventListener('click',async function(e){
      var x=await window.__fetchBytes(base+'.'+(i+1)+'.b64',function(got,total){
        var pct=Math.min(99,Math.round((doneParts+(total?got/total:0))/n*100));
        setLabel((isDl?'正在下载 ':'正在准备 ')+pct+'%');
-     });
+     },{repo:repo});
      bufs[i]=x.buf; doneParts++; setLabel((isDl?'正在下载 ':'正在准备 ')+Math.min(99,Math.round(doneParts/n*100))+'%');
    } }
    await Promise.all([worker(),worker()]);
@@ -2784,20 +2791,20 @@ document.addEventListener('click',async function(e){
   if(!/\.b64$/.test(href)){
    var got0=await window.__fetchBytes(href,function(got,total){
      if(total) setLabel('正在下载 '+Math.min(99,Math.round(got/total*100))+'%');
-   });
+   },{repo:repo});
    saveBlob(new Blob([got0.buf],{type:mime0}));
    a.innerHTML=orig; return;
   }
   var t=await window.__fetchLegacyB64(href,function(pct,bytes,note){
     setLabel((isDl?'正在下载 ':'正在准备 ')+(pct!=null?pct+'%':(note||'…')));
-  });
+  },repo);
   var out=window.__b64ToBytes(t);
   saveBlob(new Blob([out],{type:mime0}));
  }catch(err){ alert('文件加载失败：网络没拉到这本书。刚上传的书等几分钟再试；老书多半是网络问题，换个网络重试'); }
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261228f" defer></script>
+<script src="upload.js?v=20261228g" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

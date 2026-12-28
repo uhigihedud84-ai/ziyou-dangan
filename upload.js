@@ -1,10 +1,10 @@
 /* 自由档案：上传新书
-   原理：静态站没有服务器，用户用自己的 GitHub 细粒度令牌（只授权 ziyou-dangan 仓库 Contents 读写）
+   原理：静态站没有服务器，用户用自己的 GitHub 细粒度令牌（同时授权 ziyou-dangan 与 ziyou-dangan-2 两个仓库 Contents 读写；新书文件存 ziyou-dangan-2，书目 books.json 仍在主仓库）
    直接调用 GitHub API：先把 PDF 传到 pdf/ 文件夹，再把书目追加进 books.json。
    首页打开时会自动合并 books.json 里的书。令牌只存在用户自己浏览器里，只发给 api.github.com。 */
 (function () {
   "use strict";
-  var OWNER = "uhigihedud84-ai", REPO = "ziyou-dangan", BRANCH = "main";
+  var OWNER = "uhigihedud84-ai", REPO = "ziyou-dangan", REPO2 = "ziyou-dangan-2", BRANCH = "main";
   var MAX_MB = 130;
   var Z = window.__ziyou || null;
 
@@ -297,7 +297,7 @@
 
   function gh(token, path, opts) {
     opts = opts || {};
-    return fetch("https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/" + path, {
+    return fetch("https://api.github.com/repos/" + OWNER + "/" + (opts.repo || REPO) + "/contents/" + path, {
       method: opts.method || "GET",
       cache: "no-store",
       headers: {
@@ -322,10 +322,10 @@
       fr.readAsDataURL(new Blob([buf]));
     });
   }
-  function ghUpload(token, path, bodyObj, onProgress) {
+  function ghUpload(token, path, bodyObj, onProgress, repo) {
     return new Promise(function (resolve) {
       var xhr = new XMLHttpRequest();
-      xhr.open("PUT", "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/" + path);
+      xhr.open("PUT", "https://api.github.com/repos/" + OWNER + "/" + (repo || REPO) + "/contents/" + path);
       xhr.setRequestHeader("Authorization", "Bearer " + token);
       xhr.setRequestHeader("Accept", "application/vnd.github+json");
       xhr.setRequestHeader("X-GitHub-Api-Version", "2022-11-28");
@@ -347,8 +347,8 @@
       xhr.send(JSON.stringify(bodyObj));
     });
   }
-  function ghApi(token, apiPath, method, body) {
-    return fetch("https://api.github.com/repos/" + OWNER + "/" + REPO + "/" + apiPath, {
+  function ghApi(token, apiPath, method, body, repo) {
+    return fetch("https://api.github.com/repos/" + OWNER + "/" + (repo || REPO) + "/" + apiPath, {
       method: method || "GET", cache: "no-store",
       headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
@@ -359,10 +359,10 @@
       });
     }).catch(function () { return { status: 0, ok: false, data: { message: "网络中断" } }; });
   }
-  function ghBlobUpload(token, b64, onProgress) {
+  function ghBlobUpload(token, b64, onProgress, repo) {
     return new Promise(function (resolve) {
       var xhr = new XMLHttpRequest();
-      xhr.open("POST", "https://api.github.com/repos/" + OWNER + "/" + REPO + "/git/blobs");
+      xhr.open("POST", "https://api.github.com/repos/" + OWNER + "/" + (repo || REPO) + "/git/blobs");
       xhr.setRequestHeader("Authorization", "Bearer " + token);
       xhr.setRequestHeader("Accept", "application/vnd.github+json");
       xhr.setRequestHeader("X-GitHub-Api-Version", "2022-11-28");
@@ -380,9 +380,29 @@
       xhr.send(JSON.stringify({ content: b64, encoding: "base64" }));
     });
   }
+  /* 新仓库刚建是空的、没有 main 分支：分片大书走 Git Data API 要先有分支。
+     首次上传前探一下，没有就写一个 README 初始化（只需一次，之后缓存）。 */
+  var repo2Ready = null;
+  function ensureRepo2(token) {
+    if (!repo2Ready) {
+      repo2Ready = ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref) {
+        if (ref.ok) return true;
+        if (ref.status !== 404) throw new Error(ghErr(ref, "检查新仓库"));
+        return gh(token, "README.md", { method: "PUT", repo: REPO2, body: {
+          message: "初始化自由档案存书仓库",
+          content: utf8ToB64("# 自由档案存书仓库\n\n新上传的书文件存在这里，网站在 https://uhigihedud84-ai.github.io/ziyou-dangan/\n"),
+          branch: BRANCH } }).then(function (put) {
+          if (!put.ok) throw new Error(ghErr(put, "初始化新仓库"));
+          return true;
+        });
+      });
+      repo2Ready.catch(function () { repo2Ready = null; });
+    }
+    return repo2Ready;
+  }
   function ghErr(res, what) {
     if (res.status === 401) return "令牌不对或已过期，重新生成一个再试。";
-    if (res.status === 403 || res.status === 404) return what + "失败：令牌没授权到 ziyou-dangan 仓库，或没给 Contents 读写权限。按上面步骤检查。";
+    if (res.status === 403 || res.status === 404) return what + "失败：令牌没授权到 ziyou-dangan 和 ziyou-dangan-2 两个仓库，或没给 Contents 读写权限。按上面步骤检查。";
     if (res.status === 422) return what + "失败：文件可能已存在或太大了。";
     return what + "失败（" + res.status + "）：" + ((res.data && res.data.message) || "未知错误");
   }
@@ -999,6 +1019,7 @@
      onProgress(pct) 报文件上传百分比。失败抛 Error，消息可直接给用户看。 */
   function uploadOneFile(token, file, title, author, cat, desc, onProgress) {
     uploadActive++;
+    return ensureRepo2(token).then(function () {
     return file.slice(0, 68).arrayBuffer().then(function (headBuf) {
       var head = new Uint8Array(headBuf);
       var magic = String.fromCharCode.apply(null, head);
@@ -1024,15 +1045,15 @@
       var path = fmt + "/" + fname;
       /* 生成封面和上传文件并行 */
       var coverP = Promise.race([coverForFile(file, fmt), new Promise(function(r){setTimeout(function(){r({pages:0,cover:""});},10000);})]);
-      var uploadP;
+      var uploadP0;
       if (!parts) {
-        uploadP = file.arrayBuffer().then(bufToB64Fast).then(function (b64) {
+        uploadP0 = file.arrayBuffer().then(bufToB64Fast).then(function (b64) {
           return ghUpload(token, path,
             { message: "上传《" + title + "》" + fmtLabel, content: b64, branch: BRANCH },
-            onProgress);
+            onProgress, REPO2);
         });
       } else {
-        uploadP = (function () {
+        uploadP0 = (function () {
           /* 3 片并行：单连接常吃不满手机带宽，并行能明显提速；
              同分支并发写偶发 409/422，单片退避重试，不整本重来。 */
           var conn = navigator.connection || {};
@@ -1057,7 +1078,7 @@
               .then(bufToB64Fast)
               .then(function (chunkB64) {
                 return ghBlobUpload(token, chunkB64,
-                  function (pct) { loaded[idx] = sizes[idx] * pct / 100; report(); });
+                  function (pct) { loaded[idx] = sizes[idx] * pct / 100; report(); }, REPO2);
               }).then(function (res) {
                 if (res.ok && res.data && res.data.sha) {
                   blobShas[idx] = res.data.sha; loaded[idx] = sizes[idx]; report(); return res;
@@ -1075,25 +1096,25 @@
               });
           }
           function commitBlobs(attempt) {
-            return ghApi(token, "git/ref/heads/" + BRANCH).then(function (ref) {
+            return ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref) {
               if (!ref.ok) return ref;
               var headSha = ref.data.object.sha;
-              return ghApi(token, "git/commits/" + headSha).then(function (c) {
+              return ghApi(token, "git/commits/" + headSha, "GET", null, REPO2).then(function (c) {
                 if (!c.ok) return c;
                 var tree = blobShas.map(function (sha, i) {
                   return { path: path.replace(/\.b64$/, "." + (i + 1) + ".b64"),
                            mode: "100644", type: "blob", sha: sha };
                 });
                 return ghApi(token, "git/trees", "POST",
-                  { base_tree: c.data.tree.sha, tree: tree }).then(function (tr) {
+                  { base_tree: c.data.tree.sha, tree: tree }, REPO2).then(function (tr) {
                   if (!tr.ok) return tr;
                   return ghApi(token, "git/commits", "POST", {
                     message: "上传《" + title + "》" + fmtLabel + "（" + parts + " 分片）",
                     tree: tr.data.sha, parents: [headSha]
-                  }).then(function (nc) {
+                  }, REPO2).then(function (nc) {
                     if (!nc.ok) return nc;
                     return ghApi(token, "git/refs/heads/" + BRANCH, "PATCH",
-                      { sha: nc.data.sha, force: false }).then(function (up) {
+                      { sha: nc.data.sha, force: false }, REPO2).then(function (up) {
                       /* 分支被别人同时推进：拿新 head 重做 tree/commit，blob 不用重传 */
                       if (!up.ok && attempt < 3 &&
                           (up.status === 422 || up.status === 409)) {
@@ -1130,6 +1151,7 @@
           });
         })();
       }
+      var uploadP = ensureRepo2(token).then(function () { return uploadP0; });
       return Promise.all([coverP, uploadP]).then(function (both) {
         var cp = both[0], res = both[1];
         if (!res.ok) throw new Error(ghErr(res, "上传 " + fmtLabel));
@@ -1151,6 +1173,7 @@
           source: cat === "self" ? "编者自编作品，由编者上传并授权在自由档案公开" : "公版书籍，由上传者确认版权已过期",
           readUrl: path,
           pdf: path,
+          repo: REPO2,
           pdfName: title + "." + fmt,
           sourceUrl: "https://uhigihedud84-ai.github.io/ziyou-dangan/",
           sourceLabel: "自由档案",
@@ -1161,6 +1184,7 @@
         return entry;
       });
     }).then(function(v){ uploadActive--; pumpMeta(); return v; }, function(e){ uploadActive--; pumpMeta(); throw e; });
+    });
   }
   /* 把多条新书一次写进 books.json（批量只写一次，避免并发写冲突）。
      写时发现服务器已有同名书就跳过那本，返回 {added:[], skipped:[]}。
@@ -1903,7 +1927,7 @@
       renderMyBooksLocal();
     }
     /* 文件 sha 与书目删除并行预取，省一趟串行等待 */
-    var fileMetaP = (book && isUploaded(book)) ? gh(token, book.pdf) : null;
+    var fileMetaP = (book && isUploaded(book)) ? gh(token, book.pdf, { repo: book.repo || REPO }) : null;
     if (fileMetaP) fileMetaP.catch(function () {});
     if (book && isUploaded(book)) hideLocally();
     function removeFromCatalogue(attempt) {
@@ -1932,11 +1956,11 @@
       /* 书目已删（页面上已消失），再删文件（sha 已并行预取）。
          分片书逐片删（entry.parts），普通书删单个文件。 */
       function delOne(p, metaP) {
-        return (metaP || gh(token, p)).then(function (res) {
+        return (metaP || gh(token, p, { repo: entry.repo || REPO })).then(function (res) {
           if (res.status === 404) return { ok: true, gone: true };
           if (!res.ok || !res.data || !res.data.sha) throw new Error(ghErr(res, "查找文件"));
           return gh(token, p, {
-            method: "DELETE",
+            method: "DELETE", repo: entry.repo || REPO,
             body: { message: "删除《" + entry.title + "》文件", sha: res.data.sha, branch: BRANCH }
           });
         });
