@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   var OWNER = "uhigihedud84-ai", REPO = "ziyou-dangan", REPO2 = "ziyou-dangan-2", BRANCH = "main";
-  var MAX_MB = 130;
+  var MAX_MB = 200;
   var Z = window.__ziyou || null;
 
   function $(id) { return document.getElementById(id); }
@@ -347,7 +347,7 @@
       };
       xhr.onerror = function () { resolve({ status: 0, ok: false, data: { message: "网络中断" } }); };
       /* 大文件慢网也给足时间，但别无限挂着没提示 */
-      xhr.timeout = 1800000; /* 单请求超时30分钟：130MB分片后单片约8MB，慢网也够 */
+      xhr.timeout = 1800000; /* 单请求超时30分钟：200MB分片后单片约8MB，慢网也够 */
       xhr.ontimeout = function () { resolve({ status: 0, ok: false, data: { message: "上传超时，检查网络后重试" } }); };
       xhr.send(JSON.stringify(bodyObj));
     });
@@ -1084,7 +1084,7 @@
       var isEpub = fmt === "epub";
       var fmtLabel = fmt.toUpperCase();
       var stamp = makeStamp();
-      /* 大文件分片：130MB 整文件 base64 后约173MB，一次 PUT 会被 GitHub 接口拒。
+      /* 大文件分片：200MB 整文件 base64 后约267MB，一次 PUT 会被 GitHub 接口拒。
          超过12MB 切成每片8MB 原始字节，存 pdf/up-xxx.1.b64、.2.b64…
          （文件名沿用 .b64，内容是原始字节不是 base64 文本，条目 partRaw=1 标记；
          以前双重 base64 要多传78%，现在只多33%）。
@@ -1493,13 +1493,13 @@
       if (files.length >= MAX_BATCH || q.cursor >= q.books.length) return Promise.resolve(files);
       var b = q.books[q.cursor];
       var unc = b.entry._data && b.entry._data.uncompressedSize;
-      if (unc && unc > MAX_MB * 2 * 1024 * 1024) { q.cursor++; q.skipped++; q.huge++; return step(); }
+      if (unc && unc > MAX_MB * 1024 * 1024) { q.cursor++; q.skipped++; q.huge++; return step(); }
       /* 单批解出别爆内存：这本加上会超约 500MB 就留到下一批（批里至少先有一本） */
       if (files.length && unc && batchBytes + unc > MAX_ZIP_MB * 1024 * 1024) return Promise.resolve(files);
       q.cursor++;
       return b.entry.async("blob").then(function (blob) {
         if (!blob.size) { q.skipped++; return step(); }
-        if (blob.size > MAX_MB * 2 * 1024 * 1024) { q.skipped++; q.huge++; return step(); }
+        if (blob.size > MAX_MB * 1024 * 1024) { q.skipped++; q.huge++; return step(); }
         batchBytes += blob.size;
         files.push(new File([blob], b.name, { type: ZIP_MIME[b.fmt] || "" }));
         return step();
@@ -1538,14 +1538,14 @@
         if (!files.length) {
           var huge0 = zipQueue.huge;
           zipQueue = null;
-          throw new Error(huge0 ? "包里的书都超过 " + (MAX_MB * 2) + " MB 太大了，先压缩再传。"
+          throw new Error(huge0 ? "包里的书都超过 " + MAX_MB + " MB 太大了，先压缩再传。"
                                 : "包里的书都解不出来，换个包试试。");
         }
         zipFiles = files;
         $("upFile").value = "";
         syncUploadMode();
         var q = zipQueue, notes = [];
-        if (q.huge) notes.push("有 " + q.huge + " 本超过 " + (MAX_MB * 2) + " MB 太大了，会跳过");
+        if (q.huge) notes.push("有 " + q.huge + " 本超过 " + MAX_MB + " MB 太大了，会跳过");
         if (nested) notes.push("包里还有 " + nested + " 个压缩包，没解（要先自己解开）");
         if (skipped) notes.push("跳过了 " + skipped + " 个不是书的文件");
         setStatus("已从压缩包导入 " + q.total + " 本" +
