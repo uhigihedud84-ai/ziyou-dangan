@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261228c" />
+    <link rel="stylesheet" href="upload.css?v=20261228d" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -116,6 +116,29 @@
       .site-in nav button:hover{color:var(--teal-dark)}
       .site-in nav button[aria-pressed="true"]{color:var(--teal-dark);font-weight:700}
       .shelf-count{display:inline-block;min-width:19px;padding:0 5px;border-radius:999px;background:var(--btn);color:#fff;font-size:11.5px;font-weight:700;line-height:19px;text-align:center;vertical-align:2px;margin-left:3px}
+      /* 通知铃铛 + 面板：铃铛在顶栏右侧“首页”左边，面板从顶栏下方弹出 */
+      header.site{position:relative;z-index:60}
+      .site-in nav{align-items:center}
+      .notice-btn{position:relative;flex:none;width:38px;height:38px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);cursor:pointer;border-radius:50%;padding:0}
+      .notice-btn:hover{background:var(--chip-bg);color:var(--teal-dark)}
+      .notice-dot{position:absolute;top:7px;right:8px;width:8px;height:8px;border-radius:50%;background:#e5484d;border:1.5px solid var(--surface)}
+      .notice-panel{position:absolute;top:calc(100% + 6px);left:8px;right:8px;max-width:844px;margin:0 auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,.28);overflow:hidden;opacity:0;transform:translateY(-6px);pointer-events:none;transition:opacity .2s ease,transform .2s ease}
+      .notice-panel.open{opacity:1;transform:none;pointer-events:auto}
+      .notice-panel h3{margin:0;padding:13px 16px;font-size:15px;font-weight:600;border-bottom:1px solid var(--line)}
+      .notice-item{display:flex;gap:12px;align-items:flex-start;padding:13px 16px;border-bottom:1px solid var(--line)}
+      .notice-item:last-child{border-bottom:0}
+      .notice-ico{flex:none;width:34px;height:34px;border-radius:8px;background:var(--chip-bg);color:var(--teal);display:flex;align-items:center;justify-content:center}
+      .notice-body{min-width:0}
+      .notice-title{font-size:14.5px;line-height:1.45;word-break:break-word}
+      .notice-date{color:var(--muted);font-size:12.5px;margin-top:3px}
+      .notice-empty{padding:18px 16px;color:var(--muted);font-size:14px}
+      .notice-text{color:var(--muted);font-size:13.5px;line-height:1.55;margin-top:3px;white-space:pre-wrap;word-break:break-word}
+      .notice-panel{max-height:72vh;overflow-y:auto}
+      .notice-pub{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
+      .notice-pub-send{background:var(--btn);color:#fff;border:0;border-radius:8px;padding:9px 22px;font-size:14px;cursor:pointer;font-weight:600}
+      .notice-pub-send[disabled]{opacity:.55;cursor:default}
+      .notice-pub-status{color:var(--muted);font-size:13px;margin-top:8px;line-height:1.5}
+      @media (prefers-reduced-motion: reduce){ .notice-panel{transition:none} }
 
       /* 标语 + 横幅 */
       .slogan{text-align:center;color:var(--muted);font-style:italic;font-size:clamp(11.5px,3.9vw,15px);margin:14px 0 11px;letter-spacing:0;white-space:nowrap}
@@ -330,11 +353,19 @@
         </button>
         <div class="spacer"></div>
         <nav>
+          <button type="button" class="notice-btn" id="noticeBtn" aria-label="通知" aria-expanded="false">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5v-5a6 6 0 0 1 12 0v5l1.6 2.8H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg>
+            <span class="notice-dot" id="noticeDot" hidden></span>
+          </button>
           <button type="button" id="navHome" aria-pressed="true">首页</button>
           <button type="button" class="menu-btn" id="menuBtn" aria-label="打开菜单" aria-expanded="false">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
           </button>
         </nav>
+      </div>
+      <div class="notice-panel" id="noticePanel" role="dialog" aria-label="通知" aria-hidden="true">
+        <h3>通知</h3>
+        <div id="noticeList"></div>
       </div>
     </header>
 
@@ -571,6 +602,20 @@
               <div id="upMyBooks"><p class="up-sub">正在读取…</p></div>
             </div>
             <p class="up-status" id="delStatus" role="status"></p>
+          </div>
+          <div class="notice-pub" id="noticePub">
+            <h2>发通知</h2>
+            <p class="up-sub">发出去的通知会出现在顶栏铃铛里，日期自动填当天。用上面同一个令牌。</p>
+            <div class="up-field">
+              <label for="noticeTitle">通知标题</label>
+              <input type="text" id="noticeTitle" maxlength="80" placeholder="例如：新增一批公版书" />
+            </div>
+            <div class="up-field">
+              <label for="noticeBody">正文（可不填）</label>
+              <textarea id="noticeBody" rows="3" maxlength="500" placeholder="想多说两句就写这里"></textarea>
+            </div>
+            <button type="button" class="notice-pub-send" id="noticeSend">发布通知</button>
+            <p class="notice-pub-status" id="noticePubStatus" role="status"></p>
           </div>
         </div>
       </section>
@@ -911,6 +956,7 @@
          历史里只有一条记录，详情页按返回就直接退出到桌面。 */
       var navDepth = 0, navView = "home", navBookId = null;
       var themeOpen = false;
+      var noticeOpen = false;
       var homeScrollY = 0, pendingHomeAction = null;
       /* 返回丢滚动位置修复：关掉浏览器自动滚动恢复（它会在 popstate 后
          把手动恢复的位置覆盖回顶部），改由我们按视图保存、返回时恢复。
@@ -1009,6 +1055,12 @@
       }
       window.addEventListener("popstate", function(e){
         var st = e.state;
+        /* 通知面板开着按返回：只关面板，不退页面 */
+        if (noticeOpen){
+          noticeOpen = false; paintNotice();
+          if (st && st.ziyouNav){ navDepth = st.depth || 0; navView = st.view; navBookId = st.id || null; }
+          return;
+        }
         /* 主题面板开着按返回：只关面板，不退页面 */
         if (themeOpen){
           themeOpen = false; paintTheme();
@@ -1824,6 +1876,211 @@
       }
 
 
+      /* ---------- 通知：铃铛在顶栏“首页”左边，点开在顶栏下方弹面板 ----------
+         以后加通知只往 NOTICES 数组里加一条（id 递增、新的放最前面），
+         红点按 localStorage 里记的已读最大 id 判断，打开面板即记已读。 */
+      var NOTICES = [
+        { id: 2, title: "新增Telegram搜书机器人，在菜单里", date: "2026年12月28日" },
+        { id: 1, title: "自由档案上线啦，欢迎来看书", date: "2026年12月23日" }
+      ];
+      var noticeBtn = document.getElementById("noticeBtn");
+      var noticePanel = document.getElementById("noticePanel");
+      var noticeDot = document.getElementById("noticeDot");
+      function noticeMaxId(){
+        var m = 0;
+        NOTICES.forEach(function(n){ if (n.id > m) m = n.id; });
+        return m;
+      }
+      function paintNoticeDot(){
+        var read = 0;
+        try { read = parseInt(localStorage.getItem("ziyou_notices_read_v1") || "0", 10) || 0; } catch (e) {}
+        noticeDot.hidden = !(noticeMaxId() > read);
+      }
+      function paintNotice(){
+        noticePanel.classList.toggle("open", noticeOpen);
+        noticePanel.setAttribute("aria-hidden", noticeOpen ? "false" : "true");
+        noticeBtn.setAttribute("aria-expanded", noticeOpen ? "true" : "false");
+      }
+      function renderNotices(){
+        var list = document.getElementById("noticeList");
+        list.textContent = "";
+        if (!NOTICES.length){
+          var empty = document.createElement("div");
+          empty.className = "notice-empty";
+          empty.textContent = "暂时没有通知";
+          list.appendChild(empty);
+          return;
+        }
+        NOTICES.forEach(function(n){
+          var item = document.createElement("div");
+          item.className = "notice-item";
+          var ico = document.createElement("span");
+          ico.className = "notice-ico";
+          ico.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 8.5h8M8 12.5h8M8 16.5h5"/></svg>';
+          var body = document.createElement("div");
+          body.className = "notice-body";
+          var t = document.createElement("div");
+          t.className = "notice-title";
+          t.textContent = n.title;
+          body.appendChild(t);
+          if (n.body){
+            var tx = document.createElement("div");
+            tx.className = "notice-text";
+            tx.textContent = n.body;
+            body.appendChild(tx);
+          }
+          var d = document.createElement("div");
+          d.className = "notice-date";
+          d.textContent = n.date;
+          body.appendChild(d);
+          item.appendChild(ico); item.appendChild(body);
+          list.appendChild(item);
+        });
+      }
+      function openNotice(){
+        if (noticeOpen) return;
+        noticeOpen = true; paintNotice();
+        try { localStorage.setItem("ziyou_notices_read_v1", String(noticeMaxId())); } catch (e) {}
+        paintNoticeDot();
+        /* 面板占一条历史记录：按返回先关面板，不退出网站 */
+        try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, notice: 1 }, "", location.pathname + location.search + location.hash); } catch (e) {}
+      }
+      function closeNotice(){
+        if (!noticeOpen) return;
+        noticeOpen = false; paintNotice();
+        history.back();
+      }
+      noticeBtn.addEventListener("click", function(){
+        if (noticeOpen) closeNotice(); else openNotice();
+      });
+      document.addEventListener("click", function(e){
+        if (!noticeOpen) return;
+        if (noticePanel.contains(e.target) || noticeBtn.contains(e.target)) return;
+        closeNotice();
+      });
+      document.addEventListener("keydown", function(e){ if (e.key === "Escape" && noticeOpen) closeNotice(); });
+      function mergeNotices(list){
+        if (!Array.isArray(list)) return;
+        var byId = {};
+        NOTICES.forEach(function(n){ byId[n.id] = n; });
+        list.forEach(function(n){
+          if (n && typeof n.id === "number" && n.title) byId[n.id] = n;
+        });
+        NOTICES = Object.keys(byId).map(function(k){ return byId[k]; })
+          .sort(function(a, b){ return b.id - a.id; });
+        try { localStorage.setItem("ziyou_notices_cache_v1", JSON.stringify(NOTICES)); } catch (e) {}
+        renderNotices();
+        paintNoticeDot();
+      }
+      /* 先用本地缓存（刚发布还没部署完也不会丢），再拉仓库 notices.json 合并 */
+      try {
+        var cachedNotices = JSON.parse(localStorage.getItem("ziyou_notices_cache_v1") || "[]");
+        if (Array.isArray(cachedNotices) && cachedNotices.length) mergeNotices(cachedNotices);
+      } catch (e) {}
+      renderNotices();
+      paintNotice();
+      paintNoticeDot();
+      ["notices.json?t=" + Date.now(),
+       "https://raw.githubusercontent.com/uhigihedud84-ai/ziyou-dangan/main/notices.json?t=" + Date.now()
+      ].forEach(function(url){
+        fetch(url, { cache: "no-store" }).then(function(r){
+          return r.ok ? r.json() : null;
+        }).then(function(list){ if (list) mergeNotices(list); }).catch(function(){});
+      });
+
+      /* 发通知（上传页底部）：复用上传令牌，只发 api.github.com，
+         把新通知写进仓库 notices.json 并提交，日期自动填当天。 */
+      function noticeToken(){
+        try {
+          return localStorage.getItem("ziyou_gh_token") || sessionStorage.getItem("ziyou_gh_token") || "";
+        } catch (e) { return ""; }
+      }
+      function noticeGh(token, method, body){
+        return fetch("https://api.github.com/repos/uhigihedud84-ai/ziyou-dangan/contents/notices.json" +
+            (method === "GET" ? "?ref=main&t=" + Date.now() : ""), {
+          method: method,
+          cache: "no-store",
+          headers: {
+            "Authorization": "Bearer " + token,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          },
+          body: body ? JSON.stringify(body) : undefined
+        }).then(function(r){
+          return r.json().catch(function(){ return {}; }).then(function(data){
+            return { status: r.status, ok: r.ok, data: data };
+          });
+        });
+      }
+      function noticeB64(s){
+        var bytes = new TextEncoder().encode(s), bin = "";
+        for (var i = 0; i < bytes.length; i += 8192)
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+        return btoa(bin);
+      }
+      function publishNotice(title, bodyText, token, retried){
+        return noticeGh(token, "GET").then(function(meta){
+          var list = NOTICES.slice(), sha = null;
+          if (meta.ok && meta.data && meta.data.content){
+            sha = meta.data.sha;
+            try {
+              var parsed = JSON.parse(decodeURIComponent(escape(atob(String(meta.data.content).replace(/\n/g, "")))));
+              if (Array.isArray(parsed)) list = parsed;
+            } catch (e) {}
+          } else if (meta.status !== 404){
+            throw new Error(meta.status === 401 || meta.status === 403
+              ? "令牌不对或没权限，检查上传页填的令牌。"
+              : "读取通知失败（" + meta.status + "），检查网络后重试。");
+          }
+          var maxId = 0;
+          list.forEach(function(n){ if (n && n.id > maxId) maxId = n.id; });
+          var now = new Date();
+          var item = {
+            id: maxId + 1,
+            title: title,
+            body: bodyText || "",
+            date: now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() + "日"
+          };
+          var next = [item].concat(list);
+          var payload = {
+            message: "发布通知：" + title,
+            content: noticeB64(JSON.stringify(next)),
+            branch: "main"
+          };
+          if (sha) payload.sha = sha;
+          return noticeGh(token, "PUT", payload).then(function(res){
+            if (res.ok) return item;
+            if ((res.status === 409 || res.status === 422) && !retried)
+              return publishNotice(title, bodyText, token, true);
+            throw new Error(res.status === 401 || res.status === 403
+              ? "令牌不对或没权限，检查上传页填的令牌。"
+              : "发布失败（" + res.status + "），稍后重试。");
+          });
+        });
+      }
+      var noticeSendBtn = document.getElementById("noticeSend");
+      if (noticeSendBtn) noticeSendBtn.addEventListener("click", function(){
+        var status = document.getElementById("noticePubStatus");
+        var titleEl = document.getElementById("noticeTitle");
+        var bodyEl = document.getElementById("noticeBody");
+        var title = (titleEl.value || "").trim();
+        var token = noticeToken() || (document.getElementById("upToken") || {}).value || "";
+        token = String(token).trim();
+        if (!title){ status.textContent = "先填通知标题。"; titleEl.focus(); return; }
+        if (!token){ status.textContent = "还没填令牌，先在上面填好 GitHub 令牌再发布。"; return; }
+        noticeSendBtn.disabled = true;
+        status.textContent = "正在发布…";
+        publishNotice(title, (bodyEl.value || "").trim(), token, false).then(function(item){
+          mergeNotices([item]);
+          try { localStorage.setItem("ziyou_notices_read_v1", String(noticeMaxId())); } catch (e) {}
+          paintNoticeDot();
+          titleEl.value = ""; bodyEl.value = "";
+          status.textContent = "发布成功，点顶栏铃铛就能看到。其他人等网站部署完也能看到。";
+        }).catch(function(err){
+          status.textContent = err && err.message ? err.message : "发布失败，检查网络后重试。";
+        }).then(function(){ noticeSendBtn.disabled = false; });
+      });
+
       /* ---------- 主题颜色：标准白/黑 + 极光3种 ---------- */
       var themeBtn = document.getElementById("themeBtn");
       var themeMask = document.getElementById("themeMask");
@@ -2311,7 +2568,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261228c" defer></script>
+<script src="upload.js?v=20261228d" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
