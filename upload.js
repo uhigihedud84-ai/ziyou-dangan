@@ -387,13 +387,22 @@
     if (!repo2Ready) {
       repo2Ready = ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref) {
         if (ref.ok) return true;
-        if (ref.status !== 404) throw new Error(ghErr(ref, "检查新仓库"));
+        /* 空仓查分支 GitHub 返回 409 "Git Repository is empty."，不是 404
+           （2026-12-28 用户首传实测）。404=分支不存在，409=空仓，都走初始化。 */
+        if (ref.status !== 404 && ref.status !== 409) throw new Error(ghErr(ref, "检查新仓库"));
         return gh(token, "README.md", { method: "PUT", repo: REPO2, body: {
           message: "初始化自由档案存书仓库",
           content: utf8ToB64("# 自由档案存书仓库\n\n新上传的书文件存在这里，网站在 https://uhigihedud84-ai.github.io/ziyou-dangan/\n"),
           branch: BRANCH } }).then(function (put) {
-          if (!put.ok) throw new Error(ghErr(put, "初始化新仓库"));
-          return true;
+          if (put.ok) return true;
+          /* 并发首传时另一路可能已初始化：再查一次分支，有了就算好。 */
+          if (put.status === 409 || put.status === 422) {
+            return ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref2) {
+              if (ref2.ok) return true;
+              throw new Error(ghErr(put, "初始化新仓库"));
+            });
+          }
+          throw new Error(ghErr(put, "初始化新仓库"));
         });
       });
       repo2Ready.catch(function () { repo2Ready = null; });
