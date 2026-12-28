@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261228b" />
+    <link rel="stylesheet" href="upload.css?v=20261228c" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -828,8 +828,23 @@
         return q.split(/\s+/).every(function(part){ return hay.indexOf(part) !== -1; });
       }
 
+      /* 个人推荐随机排列：每次打开/刷新页面时给每本书一个随机名次，
+         本次浏览内名次固定——返回详情页、书目后台更新、搜索后清掉
+         回到推荐，顺序都不变，滚动位置恢复不受影响；刷新才重新随机。
+         只排个人推荐，搜索/类别/书架保持原顺序。 */
+      var homeRandomRank = {};
+      function homeRandomOrder(list){
+        list.forEach(function(b){
+          if (homeRandomRank[b.id] == null) homeRandomRank[b.id] = Math.random();
+        });
+        return list.slice().sort(function(a, b){
+          return homeRandomRank[a.id] - homeRandomRank[b.id];
+        });
+      }
       function renderList(){
         var found = BOOKS.filter(matches);
+        if (!state.shelfOnly && !state.q.trim() && state.cat === "all")
+          found = homeRandomOrder(found);
         var searching = state.q.trim() || state.cat !== "all";
         recTitle.textContent = state.shelfOnly ? "我的书架" : (state.q.trim() ? "搜索结果" : (state.cat !== "all" ? CAT_LABEL[state.cat] : "个人推荐"));
         emptyEl.hidden = found.length > 0;
@@ -2296,7 +2311,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261228b" defer></script>
+<script src="upload.js?v=20261228c" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
