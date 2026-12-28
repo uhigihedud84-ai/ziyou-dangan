@@ -310,6 +310,11 @@
       return r.json().catch(function () { return {}; }).then(function (data) {
         return { status: r.status, ok: r.ok, data: data };
       });
+    }).catch(function () {
+      /* 网络抖动时 fetch 直接抛 "Failed to fetch"：以前这里没接，
+         原样漏给用户且书目写入不重试（2026-12-28 用户实测）。
+         统一转成 status 0，上层按网络失败自动重试。 */
+      return { status: 0, ok: false, data: { message: "网络中断" } };
     });
   }
   /* 大文件上传走 XHR：能报真实进度；base64 用 FileReader 原生转，
@@ -383,10 +388,25 @@
   /* 新仓库刚建是空的、没有 main 分支：分片大书走 Git Data API 要先有分支。
      首次上传前探一下，没有就写一个 README 初始化（只需一次，之后缓存）。 */
   var repo2Ready = null;
-  function ensureRepo2(token) {
-    if (!repo2Ready) {
+  var REPO2_READY_KEY = "ziyou_repo2_ready_v1";
+  function forgetRepo2() {
+    repo2Ready = null;
+    try { localStorage.removeItem(REPO2_READY_KEY); } catch (e) {}
+  }
+  function ensureRepo2(token, force) {
+    /* 新仓库确认过有 main 分支就记在本机，以后打开页面不再探活等一趟往返
+       （2026-12-28 用户实测新仓库上传慢3-4秒，探活挡在读文件前面是主因之一）。
+       万一仓库被清空，分片提交时查不到分支会清掉标记、重新初始化再重试。 */
+    if (!force) {
+      try { if (localStorage.getItem(REPO2_READY_KEY)) return Promise.resolve(true); } catch (e) {}
+      if (repo2Ready) return repo2Ready;
+    }
+    if (force || !repo2Ready) {
       repo2Ready = ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref) {
-        if (ref.ok) return true;
+        if (ref.ok) {
+          try { localStorage.setItem(REPO2_READY_KEY, "1"); } catch (e) {}
+          return true;
+        }
         /* 空仓查分支 GitHub 返回 409 "Git Repository is empty."，不是 404
            （2026-12-28 用户首传实测）。404=分支不存在，409=空仓，都走初始化。 */
         if (ref.status !== 404 && ref.status !== 409) throw new Error(ghErr(ref, "检查新仓库"));
@@ -394,11 +414,17 @@
           message: "初始化自由档案存书仓库",
           content: utf8ToB64("# 自由档案存书仓库\n\n新上传的书文件存在这里，网站在 https://uhigihedud84-ai.github.io/ziyou-dangan/\n"),
           branch: BRANCH } }).then(function (put) {
-          if (put.ok) return true;
+          if (put.ok) {
+            try { localStorage.setItem(REPO2_READY_KEY, "1"); } catch (e) {}
+            return true;
+          }
           /* 并发首传时另一路可能已初始化：再查一次分支，有了就算好。 */
           if (put.status === 409 || put.status === 422) {
             return ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref2) {
-              if (ref2.ok) return true;
+              if (ref2.ok) {
+                try { localStorage.setItem(REPO2_READY_KEY, "1"); } catch (e) {}
+                return true;
+              }
               throw new Error(ghErr(put, "初始化新仓库"));
             });
           }
@@ -408,6 +434,12 @@
       repo2Ready.catch(function () { repo2Ready = null; });
     }
     return repo2Ready;
+  }
+  /* 选好文件就后台探活（令牌已填时），等用户检查完书名点上传，探活早做完了，
+     不占上传时间。探活失败不打扰用户，真正上传时还会再走一遍并报错。 */
+  function prefetchRepo2() {
+    var t = tokenInput && tokenInput.value.trim();
+    if (t) ensureRepo2(t).catch(function () {});
   }
   function ghErr(res, what) {
     if (res.status === 401) return "令牌不对或已过期，重新生成一个再试。";
@@ -423,32 +455,36 @@
      改法：sha 从元数据响应取（大文件也有 sha），全文用 raw 媒体类型取，
      raw 不受 1 MB 上限。 */
   function fetchBooks(token) {
-    return gh(token, "books.json").then(function (meta) {
+    /* sha（元数据）和全文（raw）同时拉，不再串行等两趟往返；
+       书目已近3MB，手机代理下串行等待很明显（2026-12-28 提速）。 */
+    var metaP = gh(token, "books.json");
+    var rawP = fetch("https://api.github.com/repos/" + OWNER + "/" + REPO +
+                 "/contents/books.json?ref=" + BRANCH + "&t=" + Date.now(), {
+      cache: "no-store",
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github.raw+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      }
+    }).then(function (r) { return r.ok ? r.text() : null; })
+      .catch(function () { return null; });
+    return Promise.all([metaP, rawP]).then(function (both) {
+      var meta = both[0], text = both[1];
       if (meta.status === 404) return { list: [], sha: null, missing: true };
       if (!meta.ok || !meta.data || !meta.data.sha) throw new Error(ghErr(meta, "读取书目"));
       var sha = meta.data.sha;
-      /* 小文件时元数据里就有 base64 全文，直接用，省一次请求 */
+      if (text) {
+        var list;
+        try { list = JSON.parse(text); } catch (e) { throw new Error("书目文件读出来不是完整 JSON，稍后重试。"); }
+        return { list: Array.isArray(list) ? list : [], sha: sha };
+      }
+      /* raw 没拉到时退回元数据里的 base64 全文（小文件时有） */
       if (meta.data.content) {
         var list0;
         try { list0 = JSON.parse(b64ToUtf8(meta.data.content)); } catch (e) { list0 = []; }
         return { list: Array.isArray(list0) ? list0 : [], sha: sha };
       }
-      return fetch("https://api.github.com/repos/" + OWNER + "/" + REPO +
-                   "/contents/books.json?ref=" + BRANCH + "&t=" + Date.now(), {
-        cache: "no-store",
-        headers: {
-          "Authorization": "Bearer " + token,
-          "Accept": "application/vnd.github.raw+json",
-          "X-GitHub-Api-Version": "2022-11-28"
-        }
-      }).then(function (r) {
-        if (!r.ok) throw new Error("读取书目失败（" + r.status + "），检查网络后重试。");
-        return r.text();
-      }).then(function (text) {
-        var list;
-        try { list = JSON.parse(text); } catch (e) { throw new Error("书目文件读出来不是完整 JSON，稍后重试。"); }
-        return { list: Array.isArray(list) ? list : [], sha: sha };
-      });
+      throw new Error("读取书目失败，检查网络后重试。");
     });
   }
 
@@ -1028,7 +1064,12 @@
      onProgress(pct) 报文件上传百分比。失败抛 Error，消息可直接给用户看。 */
   function uploadOneFile(token, file, title, author, cat, desc, onProgress) {
     uploadActive++;
-    return ensureRepo2(token).then(function () {
+    /* 探活和读文件/封面/编码并行，不再挡在最前面串行等。
+       小书走 Contents PUT，空仓也能直接建文件，不用探活；
+       只有分片大书的 Git Data 提交需要 main 分支先存在。 */
+    var ensureP = file.size > 12 * 1024 * 1024
+      ? ensureRepo2(token) : Promise.resolve(true);
+    ensureP.catch(function () {});
     return file.slice(0, 68).arrayBuffer().then(function (headBuf) {
       var head = new Uint8Array(headBuf);
       var magic = String.fromCharCode.apply(null, head);
@@ -1086,8 +1127,14 @@
             return file.slice(idx * CHUNK, Math.min(file.size, (idx + 1) * CHUNK)).arrayBuffer()
               .then(bufToB64Fast)
               .then(function (chunkB64) {
-                return ghBlobUpload(token, chunkB64,
-                  function (pct) { loaded[idx] = sizes[idx] * pct / 100; report(); }, REPO2);
+                /* 编码先做，探活好了再发；探活失败直接报，不重试分片 */
+                return ensureP.then(function () {
+                  return ghBlobUpload(token, chunkB64,
+                    function (pct) { loaded[idx] = sizes[idx] * pct / 100; report(); }, REPO2);
+                }, function (err) {
+                  return { status: 400, ok: false,
+                           data: { message: err && err.message ? err.message : "检查新仓库失败" } };
+                });
               }).then(function (res) {
                 if (res.ok && res.data && res.data.sha) {
                   blobShas[idx] = res.data.sha; loaded[idx] = sizes[idx]; report(); return res;
@@ -1104,35 +1151,66 @@
                 return res;
               });
           }
-          function commitBlobs(attempt) {
+          /* 分支 head + tree 在传分片的同时后台拉好，传完直接提交，
+             省掉提交前串行两趟往返。拉不到就提交时现拉。 */
+          var baseP = ensureP.then(function () {
             return ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref) {
-              if (!ref.ok) return ref;
+              if (!ref.ok) return null;
               var headSha = ref.data.object.sha;
               return ghApi(token, "git/commits/" + headSha, "GET", null, REPO2).then(function (c) {
-                if (!c.ok) return c;
-                var tree = blobShas.map(function (sha, i) {
-                  return { path: path.replace(/\.b64$/, "." + (i + 1) + ".b64"),
-                           mode: "100644", type: "blob", sha: sha };
-                });
-                return ghApi(token, "git/trees", "POST",
-                  { base_tree: c.data.tree.sha, tree: tree }, REPO2).then(function (tr) {
-                  if (!tr.ok) return tr;
-                  return ghApi(token, "git/commits", "POST", {
-                    message: "上传《" + title + "》" + fmtLabel + "（" + parts + " 分片）",
-                    tree: tr.data.sha, parents: [headSha]
-                  }, REPO2).then(function (nc) {
-                    if (!nc.ok) return nc;
-                    return ghApi(token, "git/refs/heads/" + BRANCH, "PATCH",
-                      { sha: nc.data.sha, force: false }, REPO2).then(function (up) {
-                      /* 分支被别人同时推进：拿新 head 重做 tree/commit，blob 不用重传 */
-                      if (!up.ok && attempt < 3 &&
-                          (up.status === 422 || up.status === 409)) {
-                        return new Promise(function (r) { setTimeout(r, 800 * (attempt + 1)); })
-                          .then(function () { return commitBlobs(attempt + 1); });
-                      }
-                      return up;
+                return c.ok ? { headSha: headSha, treeSha: c.data.tree.sha } : null;
+              });
+            });
+          }).catch(function () { return null; });
+          function commitBlobs(attempt) {
+            var baseReady = attempt === 0 ? baseP : Promise.resolve(null);
+            return baseReady.then(function (base) {
+              if (base) return doCommit(base.headSha, base.treeSha, attempt);
+              return ghApi(token, "git/ref/heads/" + BRANCH, "GET", null, REPO2).then(function (ref) {
+                if (!ref.ok) {
+                  /* 本机记着仓库就绪但分支没了（仓库被清空等）：
+                     清标记、重新初始化，再提交，分片不用重传。 */
+                  if ((ref.status === 404 || ref.status === 409) && attempt < 3) {
+                    forgetRepo2();
+                    return ensureRepo2(token, true).then(function () {
+                      return commitBlobs(attempt + 1);
+                    }, function (err) {
+                      return { status: 400, ok: false,
+                               data: { message: err && err.message ? err.message : "初始化新仓库失败" } };
                     });
-                  });
+                  }
+                  return ref;
+                }
+                var headSha = ref.data.object.sha;
+                return ghApi(token, "git/commits/" + headSha, "GET", null, REPO2).then(function (c) {
+                  if (!c.ok) return c;
+                  return doCommit(headSha, c.data.tree.sha, attempt);
+                });
+              });
+            });
+          }
+          function doCommit(headSha, treeSha, attempt) {
+            var tree = blobShas.map(function (sha, i) {
+              return { path: path.replace(/\.b64$/, "." + (i + 1) + ".b64"),
+                       mode: "100644", type: "blob", sha: sha };
+            });
+            return ghApi(token, "git/trees", "POST",
+              { base_tree: treeSha, tree: tree }, REPO2).then(function (tr) {
+              if (!tr.ok) return tr;
+              return ghApi(token, "git/commits", "POST", {
+                message: "上传《" + title + "》" + fmtLabel + "（" + parts + " 分片）",
+                tree: tr.data.sha, parents: [headSha]
+              }, REPO2).then(function (nc) {
+                if (!nc.ok) return nc;
+                return ghApi(token, "git/refs/heads/" + BRANCH, "PATCH",
+                  { sha: nc.data.sha, force: false }, REPO2).then(function (up) {
+                  /* 分支被别人同时推进：拿新 head 重做 tree/commit，blob 不用重传 */
+                  if (!up.ok && attempt < 3 &&
+                      (up.status === 422 || up.status === 409)) {
+                    return new Promise(function (r) { setTimeout(r, 800 * (attempt + 1)); })
+                      .then(function () { return commitBlobs(attempt + 1); });
+                  }
+                  return up;
                 });
               });
             });
@@ -1160,7 +1238,7 @@
           });
         })();
       }
-      var uploadP = ensureRepo2(token).then(function () { return uploadP0; });
+      var uploadP = uploadP0;
       return Promise.all([coverP, uploadP]).then(function (both) {
         var cp = both[0], res = both[1];
         if (!res.ok) throw new Error(ghErr(res, "上传 " + fmtLabel));
@@ -1193,13 +1271,16 @@
         return entry;
       });
     }).then(function(v){ uploadActive--; pumpMeta(); return v; }, function(e){ uploadActive--; pumpMeta(); throw e; });
-    });
   }
   /* 把多条新书一次写进 books.json（批量只写一次，避免并发写冲突）。
      写时发现服务器已有同名书就跳过那本，返回 {added:[], skipped:[]}。
      sha 冲突（别人同时在改书目）自动重拉重试。 */
-  function addManyToCatalogue(token, entries, attempt) {
-    return fetchBooks(token).then(function (res) {
+  function addManyToCatalogue(token, entries, attempt, pre) {
+    /* pre 是传文件时并行预拉的书目，省掉传完再串行拉近3MB书目；
+       预拉失败或 sha 冲突重试时现拉。 */
+    var booksP = (pre && !attempt) ? pre.catch(function () { return fetchBooks(token); })
+                                   : fetchBooks(token);
+    return booksP.then(function (res) {
       var list = res.list, sha = res.sha;
       var titles = {}, ids = {};
       list.forEach(function (b) { if (b) { titles[b.title] = 1; ids[b.id] = 1; } });
@@ -1224,18 +1305,31 @@
       if (sha) body.sha = sha;
       return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
         if (put.ok) { invalidateCatalogue(); return { added: added, skipped: skipped }; }
-        if ((put.status === 409 || put.status === 422) && attempt < 3) {
-          return new Promise(function (r) { setTimeout(r, 600 * (attempt + 1)); })
+        /* 网络抖动/服务器忙/sha冲突都自动重试：每次重拉书目，
+           上次其实写成功了会按 id 认出来，不重复加、不用重传文件。 */
+        var retryable = put.status === 0 || put.status === 409 || put.status === 422 ||
+                        put.status === 429 || put.status >= 500;
+        if (retryable && attempt < 4) {
+          return new Promise(function (r) { setTimeout(r, 800 * Math.pow(2, attempt)); })
             .then(function () { return addManyToCatalogue(token, entries, attempt + 1); });
         }
-        throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，点重试即可）");
+        throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，点重试即可，只补书目不用重传文件）");
       });
+    }).catch(function (err) {
+      /* 拉书目时网络抖动也重试；同名书这类确定性错误不重试 */
+      var msg = err && err.message ? err.message : "";
+      if (attempt < 4 && /网络|读取书目失败|Failed to fetch/.test(msg)) {
+        return new Promise(function (r) { setTimeout(r, 800 * Math.pow(2, attempt)); })
+          .then(function () { return addManyToCatalogue(token, entries, attempt + 1); });
+      }
+      throw err;
     });
   }
   function addToCatalogue(token, entry, attempt, pre) {
     /* 单本沿用预拉书目省等待；冲突时退回 addMany 的重拉重试 */
     if (!pre) return addManyToCatalogue(token, [entry], attempt || 0);
-    return pre.then(function (res) {
+    return pre.catch(function () { return null; }).then(function (res) {
+      if (!res) return addManyToCatalogue(token, [entry], 0);
       var list = res.list, sha = res.sha;
       if (list.some(function (b) { return b.id === entry.id; })) return;
       if (list.some(function (b) { return b.title === entry.title; })) {
@@ -1250,8 +1344,11 @@
       if (sha) body.sha = sha;
       return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
         if (put.ok) { invalidateCatalogue(); return; }
-        if (put.status === 409 || put.status === 422) return addManyToCatalogue(token, [entry], 0);
-        throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，稍后再传一次即可）");
+        if (put.status === 0 || put.status === 409 || put.status === 422 ||
+            put.status === 429 || put.status >= 500) {
+          return addManyToCatalogue(token, [entry], 0);
+        }
+        throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，点上传按钮重试即可，只补书目不用重传文件）");
       });
     });
   }
@@ -1273,6 +1370,7 @@
   var zipQueue = null;   /* 压缩包自动下一批队列：保留 zip 对象按批提取，不整包解出占内存 */
   var batchItems = [];   /* {file, titleEl, authorEl, stEl, barEl, retryBtn, state, entry, error} */
   var batchRunning = false;
+  var catalogueRetryEntry = null;   /* 单本文件已传、只差书目时记住条目，重试不重传文件 */
   function setItemStatus(item, msg, cls, pct) {
     item.stEl.textContent = msg;
     item.stEl.className = "st" + (cls ? " " + cls : "");
@@ -1349,6 +1447,7 @@
   }
   function syncUploadMode() {
     var files = zipFiles || Array.prototype.slice.call($("upFile").files || []);
+    if (files.length) prefetchRepo2();
     var batch = zipFiles ? files.length >= 1 : files.length > 1;
     $("upTitleField").hidden = batch;
     $("upAuthorField").hidden = batch;
@@ -1586,6 +1685,8 @@
        避免多本同时写书目互相冲突。失败的单独标记，可重试。 */
     var queue = items.slice();
     var doneEntries = [];
+    var catalogueP = fetchBooks(token);
+    catalogueP.catch(function () {});
     function worker() {
       var item = queue.shift();
       if (!item) return Promise.resolve();
@@ -1619,7 +1720,7 @@
       items.forEach(function (item) {
         if (item.state === "file-done") setItemStatus(item, "正在加进书目…", "");
       });
-      return addManyToCatalogue(token, doneEntries, 0).then(function (res) {
+      return addManyToCatalogue(token, doneEntries, 0, catalogueP).then(function (res) {
         var addedIds = {}, skippedIds = {};
         res.added.forEach(function (e) { addedIds[e.id] = 1; });
         res.skipped.forEach(function (e) { skippedIds[e.id] = 1; });
@@ -1814,11 +1915,23 @@
     catalogueP.catch(function () {});
     var fmtLabel = (fileFormat(file) || "pdf").toUpperCase();
     setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… 0%，别关页面", "");
-    uploadOneFile(token, file, title, author, cat, desc, function (pct) {
-      setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… " + pct + "%，别关页面", "");
-    }).then(function (entry) {
+    var fileP = (catalogueRetryEntry && catalogueRetryEntry.title === title)
+      ? Promise.resolve(catalogueRetryEntry)
+      : uploadOneFile(token, file, title, author, cat, desc, function (pct) {
+          setStatus("正在上传 " + fmtLabel + " 到仓库（" + fmtSize(file.size) + "）… " + pct + "%，别关页面", "");
+        });
+    if (catalogueRetryEntry && catalogueRetryEntry.title === title) {
+      setStatus("文件之前已传好，这次只补书目…", "");
+    }
+    fileP.then(function (entry) {
       setStatus(fmtLabel + " 传好了，正在把书加进书目…", "");
-      return addToCatalogue(token, entry, 0, catalogueP).then(function () { return entry; });
+      return addToCatalogue(token, entry, 0, catalogueP).then(function () {
+        catalogueRetryEntry = null;
+        return entry;
+      }, function (err) {
+        catalogueRetryEntry = entry;
+        throw err;
+      });
     }).then(function (entry) {
       showAddedLocally([entry]);
       setStatus("上传成功！《" + entry.title + "》已加进书目，刷新首页立刻就能看到。", "ok");
