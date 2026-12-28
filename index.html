@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261228e" />
+    <link rel="stylesheet" href="upload.css?v=20261228f" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -179,8 +179,15 @@
       .search-meta{display:flex;align-items:center;gap:10px;margin:9px 2px 0;flex-wrap:wrap}
       .opts-toggle{background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;padding:4px 0;text-decoration:underline dotted;text-underline-offset:4px}
       .opts-toggle:hover{color:var(--teal-dark)}
-      .hints{font-size:12.5px;color:var(--muted)}
-      .hints button{background:none;border:0;color:var(--teal-dark);font-size:12.5px;cursor:pointer;padding:4px 2px;min-height:28px}
+      .search-opts{margin:10px 0 2px}
+      .search-opts .opts-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+      .search-opts .exact{display:flex;align-items:center;gap:7px;font-size:13.5px;color:var(--ink);cursor:pointer;min-height:42px}
+      .search-opts .exact input{width:18px;height:18px;accent-color:var(--btn);cursor:pointer}
+      .search-opts select{height:42px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);font-size:13.5px;padding:0 10px;cursor:pointer}
+      .search-opts .opts-row select{flex:1;min-width:118px}
+      .search-opts .opts-col{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+      .search-opts .opts-col select{width:min(300px,72%)}
+      .search-opts .opts-note{font-size:12px;color:var(--muted);margin:9px 0 0}
       .cats{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 2px}
       .cats button{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:999px;padding:5px 13px;font-size:12.5px;cursor:pointer;min-height:32px}
       .cats button[aria-pressed="true"]{background:var(--btn);color:#fff;border-color:var(--btn);font-weight:600}
@@ -465,16 +472,25 @@
           </button>
         </form>
         <div class="search-meta">
-          <button class="opts-toggle" id="optsToggle" type="button" aria-expanded="false">搜索选项</button>
-          <span class="hints">热门：
-            <button type="button" data-hint="毛泽东">毛泽东</button>·
-            <button type="button" data-hint="胡锦涛">胡锦涛</button>
-          </span>
+          <button class="opts-toggle" id="optsToggle" type="button" aria-expanded="false" aria-controls="searchOpts">搜索选项</button>
         </div>
-        <div class="cats" id="cats" role="group" aria-label="分类筛选" hidden>
-          <button type="button" data-cat="all" aria-pressed="true">全部</button>
-          <button type="button" data-cat="self" aria-pressed="false">本站自编</button>
-          <button type="button" data-cat="pub" aria-pressed="false">公版经典</button>
+        <div class="search-opts" id="searchOpts" hidden>
+          <div class="opts-row">
+            <label class="exact"><input type="checkbox" id="optExact" />完全匹配</label>
+            <select id="optYearFrom" aria-label="年份自"><option value="">年份自</option></select>
+            <select id="optYearTo" aria-label="年份到"><option value="">年份到</option></select>
+          </div>
+          <div class="opts-col">
+            <select id="optLang" aria-label="选择语言"><option value="">选择语言</option></select>
+            <select id="optFormat" aria-label="选择扩展程序"><option value="">选择扩展程序</option></select>
+            <select id="optContent" aria-label="内容类型"><option value="">内容类型</option></select>
+          </div>
+          <p class="opts-note">选了年份时，没有年份的书不显示。</p>
+          <div class="cats" id="cats" role="group" aria-label="分类筛选">
+            <button type="button" data-cat="all" aria-pressed="true">全部</button>
+            <button type="button" data-cat="self" aria-pressed="false">本站自编</button>
+            <button type="button" data-cat="pub" aria-pressed="false">公版经典</button>
+          </div>
         </div>
 
         <div class="rec-head">
@@ -774,7 +790,7 @@
       })();
 
       var CAT_LABEL = { self: "本站自编", pub: "公版经典" };
-      var state = { q: "", cat: "all", full: false, shelfOnly: false };
+      var state = { q: "", cat: "all", full: false, shelfOnly: false, exact: false, yearFrom: "", yearTo: "", lang: "", format: "", content: "" };
       var SHELF_KEY = "ziyou_shelf_v1";
       var shelf = loadShelf(); /* 书架存 localStorage，刷新/重开还在 */
       function loadShelf(){
@@ -880,14 +896,71 @@
           coverHTML(book, idx) + '</button>';
       }
 
+      function bookYear(book){
+        var m = String(book.year || "").match(/(\d{4})/);
+        return m ? parseInt(m[1], 10) : null;
+      }
+      function bookLang(book){
+        if (book.lang) return book.lang;
+        return /[\u4e00-\u9fff]/.test(book.title || "") ? "中文" : "英文";
+      }
+      function bookFormat(book){
+        if (book.format) return String(book.format).toLowerCase();
+        var m = String(book.pdfName || "").match(/\.([a-z0-9]+)$/i);
+        return m ? m[1].toLowerCase() : "pdf";
+      }
+      function filtersActive(){
+        return !!(state.exact || state.yearFrom || state.yearTo || state.lang || state.format || state.content);
+      }
       function matches(book){
         if (state.shelfOnly && !shelf[book.id]) return false;
         if (state.cat !== "all" && book.cat !== state.cat) return false;
+        if (state.yearFrom || state.yearTo){
+          var y = bookYear(book);
+          if (y == null) return false;
+          if (state.yearFrom && y < parseInt(state.yearFrom, 10)) return false;
+          if (state.yearTo && y > parseInt(state.yearTo, 10)) return false;
+        }
+        if (state.lang && bookLang(book) !== state.lang) return false;
+        if (state.format && bookFormat(book) !== state.format) return false;
+        if (state.content && bookCategory(book).split(" / ")[0] !== state.content) return false;
         var q = state.q.trim().toLowerCase();
         if (!q) return true;
+        if (state.exact)
+          return (book.title || "").trim().toLowerCase() === q || (book.author || "").trim().toLowerCase() === q;
         var hay = (book.title + " " + book.author + " " + (book.keywords || "") + " " + CAT_LABEL[book.cat]).toLowerCase();
         if (state.full) hay += " " + book.desc.toLowerCase() + " " + book.year + " " + book.rights;
         return q.split(/\s+/).every(function(part){ return hay.indexOf(part) !== -1; });
+      }
+      /* 筛选下拉只放书目里真实存在的选项，书目后台更新后跟着刷新 */
+      function fillSelect(id, placeholder, values, labels){
+        var el = document.getElementById(id);
+        if (!el) return;
+        var sig = values.join("|");
+        if (el.getAttribute("data-sig") === sig) return;
+        el.setAttribute("data-sig", sig);
+        var cur = el.value;
+        el.innerHTML = '<option value="">' + placeholder + '</option>' + values.map(function(v, i){
+          return '<option value="' + esc(v) + '">' + esc(labels ? labels[i] : v) + '</option>';
+        }).join("");
+        el.value = values.indexOf(cur) >= 0 ? cur : "";
+      }
+      function refreshFilterOptions(){
+        var years = {}, langs = {}, formats = {}, contents = {};
+        BOOKS.forEach(function(b){
+          var y = bookYear(b); if (y != null) years[y] = true;
+          langs[bookLang(b)] = true;
+          formats[bookFormat(b)] = true;
+          contents[bookCategory(b).split(" / ")[0]] = true;
+        });
+        var yearList = Object.keys(years).sort();
+        fillSelect("optYearFrom", "年份自", yearList);
+        fillSelect("optYearTo", "年份到", yearList);
+        fillSelect("optLang", "选择语言", Object.keys(langs).sort());
+        var fmtList = Object.keys(formats).sort();
+        fillSelect("optFormat", "选择扩展程序", fmtList, fmtList.map(function(f){ return f.toUpperCase(); }));
+        var order = CAT_TAXONOMY.map(function(g){ return g[0]; }).concat(["其他"]);
+        fillSelect("optContent", "内容类型", order.filter(function(g){ return contents[g]; }));
       }
 
       /* 个人推荐随机排列：每次打开/刷新页面时给每本书一个随机名次，
@@ -904,15 +977,15 @@
         });
       }
       function renderList(){
+        refreshFilterOptions();
         var found = BOOKS.filter(matches);
-        if (!state.shelfOnly && !state.q.trim() && state.cat === "all")
+        if (!state.shelfOnly && !state.q.trim() && state.cat === "all" && !filtersActive())
           found = homeRandomOrder(found);
-        var searching = state.q.trim() || state.cat !== "all";
-        recTitle.textContent = state.shelfOnly ? "我的书架" : (state.q.trim() ? "搜索结果" : (state.cat !== "all" ? CAT_LABEL[state.cat] : "个人推荐"));
+        recTitle.textContent = state.shelfOnly ? "我的书架" : ((state.q.trim() || filtersActive()) ? "搜索结果" : (state.cat !== "all" ? CAT_LABEL[state.cat] : "个人推荐"));
         emptyEl.hidden = found.length > 0;
         emptyText.textContent = state.shelfOnly
           ? "书架还是空的。点开一本书，点「加入书架」就能放进来。"
-          : "没有找到这本书。换个书名或作者试试。";
+          : (filtersActive() ? "没有符合筛选的书。放宽一点筛选试试。" : "没有找到这本书。换个书名或作者试试。");
         /* 先渲染首屏 30 本秒显，其余空闲时分批补上，刷新不白屏等整页 */
         var token = (renderList._token = (renderList._token || 0) + 1);
         var first = found.slice(0, 30);
@@ -1148,6 +1221,13 @@
       function resetAll(){
         qInput.value = "";
         state.q = "";
+        state.exact = false; state.yearFrom = ""; state.yearTo = "";
+        state.lang = ""; state.format = ""; state.content = "";
+        ["optExact","optYearFrom","optYearTo","optLang","optFormat","optContent"].forEach(function(id){
+          var el = document.getElementById(id);
+          if (!el) return;
+          if (el.type === "checkbox") el.checked = false; else el.value = "";
+        });
         setShelfOnly(false);
         setCat("all");
       }
@@ -1289,8 +1369,7 @@
         document.getElementById("crumbCat").addEventListener("click", function(){
           goHome(function(){
             setShelfOnly(false); setCat(book.cat);
-            var cats = document.getElementById("cats");
-            cats.hidden = false;
+            document.getElementById("searchOpts").hidden = false;
             document.getElementById("optsToggle").setAttribute("aria-expanded", "true");
             window.scrollTo(0, 0);
           });
@@ -1377,20 +1456,19 @@
       tabFull.addEventListener("click", function(){ setFull(true); });
 
       document.getElementById("optsToggle").addEventListener("click", function(){
-        var cats = document.getElementById("cats");
-        cats.hidden = !cats.hidden;
-        this.setAttribute("aria-expanded", cats.hidden ? "false" : "true");
+        var panel = document.getElementById("searchOpts");
+        panel.hidden = !panel.hidden;
+        this.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
       });
       document.getElementById("cats").addEventListener("click", function(e){
         var btn = e.target.closest("button[data-cat]");
         if (btn){ setShelfOnly(false); setCat(btn.getAttribute("data-cat")); }
       });
-      document.querySelectorAll("[data-hint]").forEach(function(btn){
-        btn.addEventListener("click", function(){
-          qInput.value = btn.getAttribute("data-hint");
-          state.q = qInput.value;
-          setShelfOnly(false);
-          setCat("all");
+      [["optExact","exact"],["optYearFrom","yearFrom"],["optYearTo","yearTo"],
+       ["optLang","lang"],["optFormat","format"],["optContent","content"]].forEach(function(pair){
+        document.getElementById(pair[0]).addEventListener("change", function(){
+          state[pair[1]] = this.type === "checkbox" ? this.checked : this.value;
+          if (state.shelfOnly) setShelfOnly(false); else renderList();
         });
       });
       document.getElementById("exploreBtn").addEventListener("click", function(){
@@ -2719,7 +2797,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261228e" defer></script>
+<script src="upload.js?v=20261228f" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
