@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230j" />
+    <link rel="stylesheet" href="upload.css?v=20261230k" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1386,7 +1386,7 @@
       }
       function setShelfOnly(on){
         state.shelfOnly = on;
-        document.getElementById("navHome").setAttribute("aria-pressed", on ? "false" : "true");
+        document.getElementById("navHome").setAttribute("aria-pressed", "true");
         var ns = document.getElementById("navShelf"); if (ns) ns.setAttribute("aria-pressed", on ? "true" : "false");
         renderList();
       }
@@ -1460,6 +1460,7 @@
         var hv = document.getElementById("historyView"); if (hv) hv.hidden = true;
         homeView.hidden = false;
         var nu = document.getElementById("navUpload"); if (nu) nu.setAttribute("aria-pressed", "false");
+        document.getElementById("navHome").setAttribute("aria-pressed", "true");
         restoreScroll(homeScrollY, { flush: true, container: gridEl, anchorId: viewAnchor.home });
       }
       function goHome(action){
@@ -1489,7 +1490,7 @@
         hideExtraViews();
         var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
         var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
-        document.getElementById("navHome").setAttribute("aria-pressed", "false");
+        document.getElementById("navHome").setAttribute("aria-pressed", "true");
         window.scrollTo(0, 0);
         window.__ziyouTrack("/upload", "上传页");
         navPush("upload", null, "#upload");
@@ -1571,7 +1572,7 @@
           hideExtraViews();
           var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
           var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
-          document.getElementById("navHome").setAttribute("aria-pressed", "false");
+          document.getElementById("navHome").setAttribute("aria-pressed", "true");
           window.scrollTo(0, 0);
         }
       });
@@ -4495,7 +4496,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230j" defer></script>
+<script src="upload.js?v=20261230k" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
