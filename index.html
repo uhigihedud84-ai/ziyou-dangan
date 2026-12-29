@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229e" />
+    <link rel="stylesheet" href="upload.css?v=20261229f" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -179,6 +179,8 @@
       .auth-switch{margin:14px 0 0;text-align:center;color:var(--muted);font-size:13.5px}
       .auth-switch button{background:none;border:0;color:var(--teal-dark);font-size:13.5px;cursor:pointer;padding:2px;text-decoration:underline;text-underline-offset:3px}
       .auth-user-email{word-break:break-all;text-align:center;font-size:15px;font-weight:600;margin:6px 0 18px}
+      .admin-search{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:10px 12px;font-size:14.5px;font-family:inherit;margin:0 0 10px}
+      .admin-search:focus{outline:2px solid var(--teal);outline-offset:-1px;border-color:transparent}
       .admin-list{max-height:46vh;overflow-y:auto;margin:0 0 12px;text-align:left}
       .admin-row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}
       .admin-row:last-child{border-bottom:0}
@@ -496,6 +498,7 @@
       <div id="authAdminWrap" hidden>
         <h3>管理用户</h3>
         <p class="auth-sub">升级高级账户每天可下载 50 本，基本账户 20 本</p>
+        <input type="search" class="admin-search" id="authAdminSearch" placeholder="搜索邮箱或昵称" autocomplete="off" />
         <p class="auth-msg" id="authAdminMsg" hidden></p>
         <div class="admin-list" id="authAdminList"></div>
         <button type="button" class="profile-back" id="authAdminBack">‹ 返回</button>
@@ -2719,11 +2722,25 @@
         var m = document.getElementById("authAdminMsg");
         m.textContent = t || ""; m.hidden = !t; m.classList.toggle("ok", !!ok);
       }
+      var authAdminRows = [];
       function authAdminRender(rows){
+        authAdminRows = rows || [];
+        authAdminPaint();
+      }
+      function authAdminPaint(){
         var box = document.getElementById("authAdminList");
         box.textContent = "";
-        if (!rows.length){
+        if (!authAdminRows.length){
           authAdminMsgShow("还没有用户记录。等有人登录过，这里就会出现。", true);
+          return;
+        }
+        var q = document.getElementById("authAdminSearch").value.trim().toLowerCase();
+        var rows = q ? authAdminRows.filter(function(row){
+          return String(row.email || "").toLowerCase().indexOf(q) !== -1
+            || String(row.nickname || "").toLowerCase().indexOf(q) !== -1;
+        }) : authAdminRows;
+        if (!rows.length){
+          authAdminMsgShow("没找到这个用户", true);
           return;
         }
         authAdminMsgShow("");
@@ -2772,17 +2789,20 @@
           .then(function(r){
             if (r.ok && Array.isArray(r.data)) authAdminRender(r.data);
             else {
+              authAdminRows = [];
               document.getElementById("authAdminList").textContent = "";
               authAdminMsgShow("用户表还没建好。先按指导把 SQL 粘贴到 Supabase 的 SQL Editor 运行一次，再回来刷新。");
             }
           }).catch(function(){
+            authAdminRows = [];
             document.getElementById("authAdminList").textContent = "";
             authAdminMsgShow("连不上服务器，检查一下网络再试。");
           });
       }
+      document.getElementById("authAdminSearch").addEventListener("input", authAdminPaint);
       document.getElementById("authAdminBtn").addEventListener("click", function(){
         if (!authIsAdmin()) return;
-        authManaging = true; authEditing = false; paintAuth(); authAdminLoad();
+        authManaging = true; authEditing = false; document.getElementById("authAdminSearch").value = ""; paintAuth(); authAdminLoad();
       });
       document.getElementById("authAdminBack").addEventListener("click", function(){
         authManaging = false; paintAuth();
@@ -3548,7 +3568,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229e" defer></script>
+<script src="upload.js?v=20261229f" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
