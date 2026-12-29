@@ -125,6 +125,12 @@
     };
     var api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/books.json?ref=" + BRANCH;
     var headers = { "Accept": "application/vnd.github.raw+json" };
+    /* 本机存了令牌就带上：未登录调 GitHub API 每小时只有60次，刷新/切页面
+       很容易撞满然后走慢镜像；带令牌是每小时5000次。令牌只发给 api.github.com。 */
+    try {
+      var savedTok = localStorage.getItem("ziyou_gh_token") || sessionStorage.getItem("ziyou_gh_token");
+      if (savedTok) headers["Authorization"] = "Bearer " + savedTok;
+    } catch (e) {}
     if (catCache.etag && catCache.list) headers["If-None-Match"] = catCache.etag;
     return timedJson(api, 6000, headers)
       .then(function (r) {
@@ -146,10 +152,15 @@
           "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH + "/books.json?t=" + t0
         ];
         return new Promise(function (resolve, reject) {
-          var results = [], settled = 0, finished = false;
+          var results = [], settled = 0, finished = false, graceTimer = null;
+          var ctrls = [];
           var finish = function () {
             if (finished) return;
             finished = true;
+            clearTimeout(hardTimer);
+            if (graceTimer) clearTimeout(graceTimer);
+            /* 已定版就掐掉还在下的镜像：每份书目近3MB，五路下满纯浪费流量和时间 */
+            ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
             if (!results.length) { reject(new Error("catalogue race failed")); return; }
             /* 选条数最多的（最新）；并列时先到的优先 */
             results.sort(function (a, b) { return b.length - a.length; });
@@ -158,14 +169,26 @@
           var hardTimer = setTimeout(finish, 7000);
           urls.forEach(function (u, i) {
             setTimeout(function () {
-              timedJson(u, 8000).then(function (r) {
-                if (!r.ok) throw new Error(u + " " + r.status);
-                return r.json();
-              }).then(function (list) {
-                if (Array.isArray(list)) results.push(list);
-              }).catch(function () {}).then(function () {
-                if (++settled >= urls.length) { clearTimeout(hardTimer); finish(); }
-              });
+              if (finished) return;
+              var ctrl = ("AbortController" in window) ? new AbortController() : null;
+              if (ctrl) ctrls.push(ctrl);
+              var killer = ctrl ? setTimeout(function () { ctrl.abort(); }, 8000) : null;
+              fetch(u, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+                .then(function (r) {
+                  if (killer) clearTimeout(killer);
+                  if (!r.ok) throw new Error(u + " " + r.status);
+                  return r.json();
+                }).then(function (list) {
+                  if (Array.isArray(list)) {
+                    results.push(list);
+                    /* 早结束：已有本地缓存且这份不比缓存旧，就不用等齐五路；
+                       没缓存时第一份到后最多再等1.5秒收更长的，避免旧书目抢先定版 */
+                    if (catCache.list && list.length >= catCache.list.length) finish();
+                    else if (!catCache.list && !graceTimer) graceTimer = setTimeout(finish, 1500);
+                  }
+                }).catch(function () {}).then(function () {
+                  if (++settled >= urls.length) finish();
+                });
             }, i * 300);
           });
         })
@@ -209,13 +232,7 @@
 
   /* ---------- 合并 books.json 里的上传书目 ---------- */
   var lastLoadAt = 0;
-  function loadExtraBooks(force) {
-    if (!Z) return;
-    /* 切标签/回页面别每次都拉书目：10 秒内只拉一次；刷新页面必拉最新 */
-    if (!force && Date.now() - lastLoadAt < 10000) return;
-    lastLoadAt = Date.now();
-    fetchCatalogue()
-      .then(function (serverList) {
+  function applyServerList(serverList) {
         var extra = mergePending(serverList);
         /* 先清掉页面里已不存在的上传书（刚删除的），再补新上传的 */
         var keep = {};
@@ -242,7 +259,14 @@
         if (!changed) return;
         Z.renderList();
         if (location.hash && location.hash.length > 1) Z.openBook(location.hash.slice(1));
-      })
+  }
+  function loadExtraBooks(force) {
+    if (!Z) return;
+    /* 切标签/回页面别每次都拉书目：30 秒内只拉一次；刷新页面必拉最新 */
+    if (!force && Date.now() - lastLoadAt < 30000) return;
+    lastLoadAt = Date.now();
+    fetchCatalogue()
+      .then(applyServerList)
       .catch(function () {
         /* 拉失败别等下次刷新：8 秒后自动再拉一次（只重试一轮） */
         lastLoadAt = 0;
@@ -251,6 +275,11 @@
           setTimeout(function () { loadExtraBooks(true); }, 8000);
         }
       });
+  }
+  /* 刷新先用本机缓存书目立刻渲染（不等网络），最新书目拉到后再合并更新：
+     以前缓存只用来发304，刷新要等API/镜像回来才出上传书，慢网像书丢了。 */
+  if (catCache.list && catCache.list.length) {
+    try { applyServerList(catCache.list.slice()); } catch (e) {}
   }
   loadExtraBooks();
   /* 回到页面/切回标签时再核对一次最新书目 */
@@ -292,6 +321,14 @@
   function utf8ToB64(s) {
     if (window.TextEncoder) return bufToB64(new TextEncoder().encode(s));
     return btoa(unescape(encodeURIComponent(s)));
+  }
+  /* 书目近3MB：JS逐段拼字符串编码在手机上要卡一下，改走 FileReader 原生转，
+     和大文件上传同一条快路。返回 Promise。 */
+  function listToB64(list) {
+    var bytes = window.TextEncoder ? new TextEncoder().encode(JSON.stringify(list))
+                                   : null;
+    if (!bytes) return Promise.resolve(utf8ToB64(JSON.stringify(list)));
+    return bufToB64Fast(bytes.buffer);
   }
   function b64ToUtf8(s) { return decodeURIComponent(escape(atob(s.replace(/\n/g, "")))); }
 
@@ -1296,10 +1333,11 @@
       if (!added.length || added.every(function (e) { return ids[e.id]; })) {
         return { added: added, skipped: skipped };
       }
+      return listToB64(list).then(function (content) {
       var body = {
         message: added.length === 1 ? "书目添加《" + added[0].title + "》"
                                      : "批量添加 " + added.length + " 本书",
-        content: utf8ToB64(JSON.stringify(list)),
+        content: content,
         branch: BRANCH
       };
       if (sha) body.sha = sha;
@@ -1314,6 +1352,7 @@
             .then(function () { return addManyToCatalogue(token, entries, attempt + 1); });
         }
         throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，点重试即可，只补书目不用重传文件）");
+      });
       });
     }).catch(function (err) {
       /* 拉书目时网络抖动也重试；同名书这类确定性错误不重试 */
@@ -1336,19 +1375,21 @@
         throw new Error("站里已经有《" + entry.title + "》了，不用重复传。");
       }
       list.push(entry);
-      var body = {
-        message: "书目添加《" + entry.title + "》",
-        content: utf8ToB64(JSON.stringify(list)),
-        branch: BRANCH
-      };
-      if (sha) body.sha = sha;
-      return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
-        if (put.ok) { invalidateCatalogue(); return; }
-        if (put.status === 0 || put.status === 409 || put.status === 422 ||
-            put.status === 429 || put.status >= 500) {
-          return addManyToCatalogue(token, [entry], 0);
-        }
-        throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，点上传按钮重试即可，只补书目不用重传文件）");
+      return listToB64(list).then(function (content) {
+        var body = {
+          message: "书目添加《" + entry.title + "》",
+          content: content,
+          branch: BRANCH
+        };
+        if (sha) body.sha = sha;
+        return gh(token, "books.json", { method: "PUT", body: body }).then(function (put) {
+          if (put.ok) { invalidateCatalogue(); return; }
+          if (put.status === 0 || put.status === 409 || put.status === 422 ||
+              put.status === 429 || put.status >= 500) {
+            return addManyToCatalogue(token, [entry], 0);
+          }
+          throw new Error(ghErr(put, "更新书目") + "（文件已传到仓库，书目没加上，点上传按钮重试即可，只补书目不用重传文件）");
+        });
       });
     });
   }
@@ -1680,12 +1721,13 @@
     return loop();
   }
 
-  function runBatch(token, cat, items) {
+  function runBatch(token, cat, items, preCatalogue) {
     /* 有限并行传文件（2 本同时），books.json 最后统一写一次，
        避免多本同时写书目互相冲突。失败的单独标记，可重试。 */
     var queue = items.slice();
     var doneEntries = [];
-    var catalogueP = fetchBooks(token);
+    /* 书目只拉一次：submitBatch 验令牌时已拉过就复用，别每批重复下近3MB书目 */
+    var catalogueP = preCatalogue || fetchBooks(token);
     catalogueP.catch(function () {});
     function worker() {
       var item = queue.shift();
@@ -1835,9 +1877,10 @@
     }
     /* 先验令牌：令牌不对就整批停下说清楚，别一本本失败 */
     var tokenOk = false;
-    return fetchBooks(token).then(function () {
+    var catalogueP = fetchBooks(token);
+    return catalogueP.then(function () {
       tokenOk = true;
-      return runBatch(token, cat, todo);
+      return runBatch(token, cat, todo, catalogueP);
     }).then(function (res) {
       var ok = res ? res.added.length : 0;
       var failedItems = batchItems.filter(function (i) {
@@ -2064,9 +2107,11 @@
         }
         if (!isUploaded(entry)) throw new Error("这本书不在你上传的书目里，删不了（站里原有的书不能删）。");
         var rest = list.filter(function (b) { return b.id !== id; });
-        return gh(token, "books.json", {
-          method: "PUT",
-          body: { message: "删除《" + entry.title + "》书目", content: utf8ToB64(JSON.stringify(rest)), sha: res.sha, branch: BRANCH }
+        return listToB64(rest).then(function (content) {
+          return gh(token, "books.json", {
+            method: "PUT",
+            body: { message: "删除《" + entry.title + "》书目", content: content, sha: res.sha, branch: BRANCH }
+          });
         }).then(function (put) {
           if (put.ok) { catalogueDone = true; invalidateCatalogue(); return put; }
           if ((put.status === 409 || put.status === 422) && attempt < 2) return removeFromCatalogue(attempt + 1);
@@ -2175,9 +2220,11 @@
       if (!entry || !isUploaded(entry)) throw new Error("这本书不在你上传的书目里，换不了封面（站里原有的书不能改）。");
       entry.coverImg = dataUrl;
       entry.coverAlt = "《" + entry.title + "》封面";
-      return gh(token, "books.json", {
-        method: "PUT",
-        body: { message: "《" + entry.title + "》换封面", content: utf8ToB64(JSON.stringify(list)), sha: res.sha, branch: BRANCH }
+      return listToB64(list).then(function (content) {
+        return gh(token, "books.json", {
+          method: "PUT",
+          body: { message: "《" + entry.title + "》换封面", content: content, sha: res.sha, branch: BRANCH }
+        });
       }).then(function (put) {
         if (put.ok) {
           invalidateCatalogue();
