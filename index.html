@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229j" />
+    <link rel="stylesheet" href="upload.css?v=20261229k" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -769,6 +769,7 @@
             <button type="submit" class="up-submit" id="upSubmit">上传并加进书目</button>
             <button type="button" class="up-stop" id="upZipStop" hidden>停止自动传（当前批传完就停）</button>
             <p class="up-status" id="upStatus" role="status"></p>
+            <div class="up-result" id="upResult" hidden><p id="upResultText"></p><button type="button" class="up-retry-failed" id="upRetryFailed" hidden>重试失败的书</button></div>
           </form>
           <div class="up-manage">
             <button type="button" class="up-manage-toggle" id="upManageToggle" aria-expanded="false">
@@ -3649,7 +3650,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229j" defer></script>
+<script src="upload.js?v=20261229k" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

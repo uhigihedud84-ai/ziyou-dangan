@@ -1048,6 +1048,36 @@
     if (file.type === "text/plain") return "txt";
     return "";
   }
+  /* 判重按书名+格式：同名不同格式（站里PDF、传EPUB）不算重复，照常上传；
+     同名同格式才跳过。书名先繁转简、去标点空格再比，左傳/左传算同一本。 */
+  var TRAD2SIMP = {};
+  (function () {
+    var pairs = "傳传錄录詞词夢梦憶忆兒儿國国觀观鏡镜論论筆笔談谈訪访長长門门關关開开書书畫画詩诗經经史史記记漢汉唐唐宋宋明明清清歷历代代選选集集全全書书文文選选編编著著譯译註注釋释義义講讲義义學学術术藝艺術术戲戏劇剧說说話话語语錄录談谈論论議议辯辩證证據据實实錄录聞闻見见聽听讀读寫写畫画圖图譜谱誌志傳传記记年年譜谱錄录編编纂纂輯辑校校訂订補补遺遗續续增增刪删改改定定本本卷卷冊册篇篇章章節节回回目目錄录序序跋跋引引言言緒绪論论總总論论分分論论專专論论雜杂論论散散文文隨随筆笔札札記记日日記记遊游記记行行紀纪實实錄录見见聞闻錄录異异聞闻錄录奇奇聞闻異异事事怪怪現现狀状官官場场現现形形記记老老殘残遊游記记孽孽海海花花漱漱玉玉詞词陶陶庵庵夢梦憶忆日日知知錄录聊聊齋斋誌志異异儒儒林林外外史史封封神神演演義义鏡镜花花緣缘俠侠義义西西廂厢記记牡牡丹丹亭亭桃桃花花扇扇長长生生殿殿論论語语孟孟子子墨墨子子孫孙子子兵兵法法山山海海經经詩诗經经世世說说新新語语搜搜神神記记夢梦溪溪筆笔談谈明明夷夷待待訪访錄录天天工工開开物物徐徐霞霞客客遊游記记古古文文觀观止止浮浮生生六六記记閱阅微微草草堂堂筆笔記记子子不不語语朝朝花花夕夕拾拾野野草草歐欧遊游雜杂記记人人簡简詞词話话文文心心雕雕龍龙李李太太白白集集東东坡坡樂乐府府國国語语左左傳传淮淮南南子子紅红樓楼夢梦三三国国演演義义水水滸浒傳传西西遊游記记金金瓶瓶梅梅聊聊齋斋誌志異异閱阅微微草草堂堂筆笔記记官官場场現现形形記记二二十十年年目目睹睹之之怪怪現现狀状老老殘残遊游記记孽孽海海花花兒儿女女英英雄雄傳传三三俠侠五五義义鏡镜花花緣缘封封神神演演義义濟济公公傳传彭彭公公案案施施公公案案七七俠侠五五義义小小五五義义續续小小五五義义蕩荡寇寇誌志隋隋唐唐演演義义說说唐唐說说岳岳全全傳传楊杨家家將将傳传呼呼家家將将薛薛仁仁貴贵征征東东薛薛丁丁山山征征西西羅罗通通掃扫北北萬万花花樓楼五五虎虎平平南南五五虎虎平平西西粉粉妝妆樓楼綠绿牡牡丹丹龍龙圖图公公案案包包公公案案海海公公案案施施公公奇奇案案彭彭公公案案李李公公案案劉刘公公案案于于公公案案張张公公案案藍蓝公公奇奇案案狄狄公公案案";
+    pairs += "間间問问题题實实现现應应该该還还這这么么為为與与於于從从来来時时会会個个們们點点開开关关門门聞闻閱阅覽览觀观書书畫画話话語语說说讀读誰谁謝谢識识議议證证譯译變变讓让講讲買买賣卖費费資资質质購购贊赞贈赠贏赢趙赵趕赶趨趋跡迹踐践踴踊躍跃車车軍军軟软輕轻較较載载輔辅輸输轉转轟轰辭辞農农邊边達达遠远適适選选遺遗遼辽邁迈進进運运過过違违連连遲迟遷迁鄭郑鄰邻醫医釋释鑒鉴鐵铁鑄铸鑽钻閣阁闊阔隊队階阶際际隨随隱隐雙双雜杂雞鸡離离難难雲云電电靈灵靜静韓韩頁页頂顶項项順顺須须預预領领頭头題题額额顏颜顧顾顯显風风飛飞飯饭飲饮館馆馬马驗验驚惊體体魚鱼鳥鸟鹽盐麗丽麥麦黃黄黨党齊齐齒齿齡龄龍龙龜龟萬万與与專专業业東东絲丝丟丢兩两嚴严喪丧個个丫丫豐丰臨临為为麗丽舉举麼么義义烏乌樂乐喬乔習习鄉乡書书買买亂乱爭争於于虧亏亞亚產产畝亩親亲褻亵億亿僅仅僕仆從从侖仑倉仓儀仪們们價价眾众優优會会傘伞偉伟傳传傷伤倫伦偽伪體体餘余傭佣債债傾倾僅仅僑侨儉俭償偿優优儲储兒儿兌兑兇凶黨党蘭兰關关興兴茲兹養养獸兽內内岡冈冊册寫写軍军農农馮冯沖冲決决況况凍冻淨净涼凉減减湊凑凜凛幾几鳳凤凴凭凱凯擊击鑿凿劉刘則则剛刚創创刪删彆别剗铲剝剥劇剧勸劝動动務务勱劢勸劝勻匀匭匦匱匮區区醫医華华協协單单賣卖盧卢卹恤衛卫卻却廠厂廳厅歷历厲厉壓压厭厌參参雙双發发變变敘叙疊叠號号嘆叹嘔呕嘗尝嘜唛嘩哗嘰叽嘵哓嘸呒嘹嘹嘻嘻嘼嘼嘽嘽噁恶噓嘘噠哒噡噡噥哝噦哕噩噩噯哎噰噰噱噱噲哙噳噳噴喷噵噵噶噶噷噷噸吨噹当噺噺噻噻噼噼噽噽噾噾噿噿嚀咛嚁嚁嚂嚂嚃嚃嚄嚄嚅嚅嚆嚆嚇吓嚈嚈嚉嚉嚊嚊嚋嚋嚌嚌嚍嚍嚎嚎嚏嚏嚐尝嚑嚑嚒嚒嚓嚓嚔嚔嚕噜嚖嚖嚗嚗嚘嚘嚙啮嚚嚚嚛嚛嚜嚜嚝嚝嚞嚞嚟哩嚠唠嚡嚡嚢嚢嚣嚣嚤嚤嚥咽嚦呖嚧嚧嚨嚨嚩嚩嚪嚪嚫嚫嚬嚬嚭嚭嚮向嚯嚯嚰嚰嚱嚱嚲嚲嚳嚳嚴严嚵嚵嚶嘤嚷嚷嚸嚸嚹嚹嚺嚺嚻嚻嚼嚼嚽嚽嚾嚾嚿嚿囀啭囁嗫囂嚣囃囃囄囄囅囅囆囆囇囇囈呓囉啰囊囊囋囋囌苏囍囍囎囎囏囏囐囐囑嘱囒囒囓囓囔囔囕囕囖囖囗囗";
+    for (var i = 0; i + 1 < pairs.length; i += 2) TRAD2SIMP[pairs[i]] = pairs[i + 1];
+  })();
+  function normTitle(t) {
+    var out = "";
+    var str = String(t || "").toLowerCase();
+    for (var i = 0; i < str.length; i++) {
+      var ch = str[i];
+      if (TRAD2SIMP[ch]) ch = TRAD2SIMP[ch];
+      out += ch;
+    }
+    return out.replace(/[\s\u3000《》〈〉「」『』【】\[\]()（）·・.,，。:：;；!！?？'"“”‘’\-—_~～/\\|]/g, "");
+  }
+  function entryFormat(b) {
+    if (!b) return "";
+    if (b.format) return String(b.format).toLowerCase();
+    var m = String(b.pdfName || b.pdf || b.readUrl || "").toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)(\.b64)?$/);
+    return m ? m[1] : "";
+  }
+  function bookKey(title, fmt) { return normTitle(title) + "|" + (fmt || ""); }
+  function existingKeys() {
+    var keys = {};
+    if (Z) Z.BOOKS.forEach(function (b) { if (b) keys[bookKey(b.title, entryFormat(b))] = 1; });
+    return keys;
+  }
   function detectMeta(file) {
     var fromName = filenameMeta(file.name);
     var fmtM = fileFormat(file);
@@ -1320,13 +1350,14 @@
     return booksP.then(function (res) {
       var list = res.list, sha = res.sha;
       var titles = {}, ids = {};
-      list.forEach(function (b) { if (b) { titles[b.title] = 1; ids[b.id] = 1; } });
-      if (Z) Z.BOOKS.forEach(function (b) { if (b && b.id && b.id.indexOf("up-") !== 0) titles[b.title] = 1; });
+      list.forEach(function (b) { if (b) { titles[bookKey(b.title, entryFormat(b))] = 1; ids[b.id] = 1; } });
+      if (Z) Z.BOOKS.forEach(function (b) { if (b && b.id && b.id.indexOf("up-") !== 0) titles[bookKey(b.title, entryFormat(b))] = 1; });
       var added = [], skipped = [];
       entries.forEach(function (entry) {
         if (ids[entry.id]) { added.push(entry); return; }
-        if (titles[entry.title]) { skipped.push(entry); return; }
-        titles[entry.title] = 1;
+        var k = bookKey(entry.title, entryFormat(entry));
+        if (titles[k]) { skipped.push(entry); return; }
+        titles[k] = 1;
         list.push(entry);
         added.push(entry);
       });
@@ -1371,8 +1402,9 @@
       if (!res) return addManyToCatalogue(token, [entry], 0);
       var list = res.list, sha = res.sha;
       if (list.some(function (b) { return b.id === entry.id; })) return;
-      if (list.some(function (b) { return b.title === entry.title; })) {
-        throw new Error("站里已经有《" + entry.title + "》了，不用重复传。");
+      var ek = bookKey(entry.title, entryFormat(entry));
+      if (list.some(function (b) { return bookKey(b.title, entryFormat(b)) === ek; })) {
+        throw new Error("站里已经有同名同格式的《" + entry.title + "》了，不用重复传。");
       }
       list.push(entry);
       return listToB64(list).then(function (content) {
@@ -1573,7 +1605,7 @@
           (nested ? "（里面还有压缩包，要先自己解开再导）" : "") + "。");
       }
       zipQueue = { zip: zip, books: books, cursor: 0, total: books.length, batchNo: 1,
-        ok: 0, skipped: 0, failed: 0, huge: 0, failedTitles: [], seenTitles: {},
+        ok: 0, skipped: 0, skippedDup: 0, failed: 0, huge: 0, failedTitles: [], failedItems: [], seenTitles: {},
         stopped: false, running: false, batchProcessed: false };
       return extractZipBatch().then(function (files) {
         if (!files.length) {
@@ -1672,14 +1704,33 @@
           " 本，还剩 " + remain + " 本没传。再点开始会接着传。" + failNote, "err");
         submitBtn.textContent = "接着传剩下的 " + remain + " 本";
       } else {
-        setStatus("压缩包全部传完：成功 " + q.ok + " 本，跳过 " + q.skipped + " 本，失败 " +
-          q.failed + " 本。刷新首页就能看到。" + failNote, q.failed ? "err" : "ok");
+        var resultText = "压缩包全部传完：成功 " + q.ok + " 本，跳过 " + q.skipped +
+          " 本（其中同名同格式 " + (q.skippedDup || 0) + " 本），失败 " + q.failed + " 本。" +
+          (q.failedItems.length ? "\n" + q.failedItems.map(function (i) {
+            return "《" + i.titleEl.value.trim() + "》：" + (i.error || "上传失败");
+          }).join("\n") : "刷新首页就能看到。");
+        setStatus(resultText, q.failed ? "err" : "ok");
+        showUploadResult(resultText, q.failedItems.slice(), cat);
         zipQueue = null;   /* 传完了，清单留着看结果；再点走普通批量，已成功的会跳过 */
         submitBtn.textContent = "批量上传 " + batchItems.length + " 本";
       }
     }
     function loop() {
       if (q.batchProcessed) {
+        if (!q.stopped && q.cursor >= q.books.length && q.failedItems.length && !q._retried) {
+          q._retried = true;
+          phase = " 正在自动重试失败的书…";
+          return autoRetryFailed(token, cat, q.failedItems.slice(), function (m) {
+            phase = " " + m; setStatus(zipProgressText() + phase, "");
+          }).then(function (remaining) {
+            var recovered = q.failedItems.length - remaining.length;
+            q.ok += recovered; q.failed -= recovered;
+            q.failedItems = remaining;
+            q.failedTitles = remaining.map(function (i) { return i.titleEl.value.trim(); });
+            phase = "";
+            finish();
+          });
+        }
         if (q.stopped || q.cursor >= q.books.length) { finish(); return Promise.resolve(); }
         q.batchNo++;
         phase = " 正在解开下一批…";
@@ -1705,10 +1756,11 @@
       phase = "";
       setStatus(zipProgressText(), "");
       return submitBatch(token, cat, { queue: true, seenTitles: q.seenTitles }).then(function (r) {
-        q.ok += r.ok; q.skipped += r.skipped; q.failed += r.failed;
+        q.ok += r.ok; q.skipped += r.skipped; q.skippedDup += (r.skippedDup || 0); q.failed += r.failed;
         (r.failedTitles || []).forEach(function (t) {
           if (q.failedTitles.indexOf(t) < 0) q.failedTitles.push(t);
         });
+        (r.failedItems || []).forEach(function (it) { q.failedItems.push(it); });
         q.batchProcessed = true;
         /* 释放当前批文件内存（失败的留着，最后一批还能点重试） */
         batchItems.forEach(function (it) { if (it.state !== "failed" && it.state !== "catalogue-failed") it.file = null; });
@@ -1773,7 +1825,7 @@
             setItemStatus(item, "上传成功 ✓", "ok");
           } else if (skippedIds[item.entry.id]) {
             item.state = "skipped";
-            setItemStatus(item, "站里已经有同名书，跳过", "err");
+            setItemStatus(item, "站里已经有同名同格式书，跳过", "err");
           }
         });
         showAddedLocally(res.added);
@@ -1789,6 +1841,93 @@
         });
         throw err;
       });
+    });
+  }
+  /* 失败自动重试：整批/整包传完后失败的再试2轮（退避3秒/8秒），
+     不用用户守着逐本点重试。仍失败的留在结果区，可一键再重试。 */
+  var lastFailedItems = [], lastFailedCat = "pub";
+  function showUploadResult(text, failedItems, cat) {
+    lastFailedItems = failedItems || [];
+    if (cat) lastFailedCat = cat;
+    var box = $("upResult"), txt = $("upResultText"), btn = $("upRetryFailed");
+    if (!box || !txt) return;
+    box.hidden = false;
+    txt.textContent = text;
+    if (btn) {
+      btn.hidden = !lastFailedItems.length;
+      btn.disabled = false;
+      btn.textContent = "重试失败的 " + lastFailedItems.length + " 本";
+    }
+  }
+  function retryOneFailed(token, cat, item) {
+    if (item.state === "catalogue-failed" && item.entry) {
+      return addManyToCatalogue(token, [item.entry], 0).then(function (res) {
+        if (res.added.length) {
+          item.state = "done"; item.error = "";
+          setItemStatus(item, "上传成功 ✓", "ok");
+          showAddedLocally(res.added);
+          return true;
+        }
+        item.state = "skipped";
+        setItemStatus(item, "站里已经有同名同格式书，跳过", "err");
+        return true; /* 不算失败，不再重试 */
+      }).catch(function (err) {
+        item.error = err && err.message ? err.message : "加进书目失败";
+        setItemStatus(item, "文件已传，书目没加上：" + item.error, "err");
+        return false;
+      });
+    }
+    if (!item.file) { item.error = item.error || "文件已释放，重新导入压缩包再传"; return Promise.resolve(false); }
+    item.entry = null;
+    return runBatch(token, cat, [item]).then(function (res) {
+      return item.state === "done" || item.state === "skipped";
+    }).catch(function () { return item.state === "done" || item.state === "skipped"; });
+  }
+  function autoRetryFailed(token, cat, items, onProgress) {
+    var remaining = (items || []).filter(function (i) {
+      return i.state === "failed" || i.state === "catalogue-failed";
+    });
+    var round = 0;
+    function nextRound() {
+      if (!remaining.length || round >= 2) return Promise.resolve(remaining);
+      round++;
+      var wait = round === 1 ? 3000 : 8000;
+      if (onProgress) onProgress("有 " + remaining.length + " 本失败，正在自动重试第 " + round + " 轮…");
+      return new Promise(function (r) { setTimeout(r, wait); }).then(function () {
+        var chain = Promise.resolve(), still = [];
+        remaining.forEach(function (item) {
+          chain = chain.then(function () {
+            return retryOneFailed(token, cat, item).then(function (ok) {
+              if (!ok) still.push(item);
+            });
+          });
+        });
+        return chain.then(function () { remaining = still; return nextRound(); });
+      });
+    }
+    return nextRound();
+  }
+  if ($("upRetryFailed")) {
+    $("upRetryFailed").addEventListener("click", function () {
+      var token = tokenInput.value.trim();
+      if (!token) { setStatus("先填 GitHub 令牌。", "err"); return; }
+      if (batchRunning) { setStatus("正在上传，等传完再重试。", "err"); return; }
+      if (!lastFailedItems.length) return;
+      saveToken(token);
+      batchRunning = true; submitBtn.disabled = true;
+      var btn = $("upRetryFailed"); btn.disabled = true;
+      setStatus("正在重试失败的 " + lastFailedItems.length + " 本…", "");
+      autoRetryFailed(token, lastFailedCat, lastFailedItems.slice(), function (m) { setStatus(m, ""); })
+        .then(function (remaining) {
+          var okCount = lastFailedItems.length - remaining.length;
+          var lines = remaining.map(function (i) {
+            return "《" + i.titleEl.value.trim() + "》：" + (i.error || "上传失败");
+          });
+          showUploadResult("重试完成：成功 " + okCount + " 本，仍失败 " + remaining.length + " 本。" +
+            (lines.length ? "\n" + lines.join("\n") : "刷新首页就能看到。"), remaining, lastFailedCat);
+          setStatus(remaining.length ? "还有 " + remaining.length + " 本没传上，原因在下面结果区。" : "全部传好了！刷新首页就能看到。",
+                    remaining.length ? "err" : "ok");
+        }).then(function () { batchRunning = false; submitBtn.disabled = false; });
     });
   }
   function retryBatchItem(item) {
@@ -1811,7 +1950,7 @@
           showAddedLocally(res.added);
         } else {
           item.state = "skipped";
-          setItemStatus(item, "站里已经有同名书，跳过", "err");
+          setItemStatus(item, "站里已经有同名同格式书，跳过", "err");
         }
       }).catch(function (err) {
         item.error = err && err.message ? err.message : "加进书目失败";
@@ -1832,7 +1971,8 @@
     /* 先校验：超限/重名/没书名的标出来跳过，其余才传。
        队列模式 seenTitles 跨批共享，包里同名书只传第一本。 */
     var seen = opts.seenTitles || {};
-    var todo = [], skippedCount = 0;
+    var existKeys = existingKeys();
+    var todo = [], skippedCount = 0, skippedDup = 0;
     var prevFailed = batchItems.filter(function (i) {
       return i.state === "failed" || i.state === "catalogue-failed";
     }).length;
@@ -1854,12 +1994,14 @@
         setItemStatus(item, "没填书名，跳过", "err");
         countSkip(item); return;
       }
-      if (seen[title] || (Z && Z.BOOKS.some(function (b) { return b.title === title; }))) {
+      var key = bookKey(title, fileFormat(item.file));
+      if (seen[key] || existKeys[key]) {
         item.state = "skipped";
-        setItemStatus(item, "站里已经有同名书，跳过", "err");
+        setItemStatus(item, "站里已经有同名同格式书，跳过", "err");
+        if (!opts.queue || !item._qCounted) skippedDup++;
         countSkip(item); return;
       }
-      seen[title] = 1;
+      seen[key] = 1;
       if (item._qCounted) { item._qCounted = 0; skippedCount--; }
       item.state = "wait";
       item.entry = null;
@@ -1868,7 +2010,7 @@
     });
     if (!todo.length) {
       if (!opts.queue) setStatus("没有能传的书（都超限、重名或没填书名），改好再点。", "err");
-      return Promise.resolve({ ok: 0, skipped: skippedCount, failed: -prevFailed, failedTitles: [] });
+      return Promise.resolve({ ok: 0, skipped: skippedCount, skippedDup: skippedDup, failed: -prevFailed, failedTitles: [], failedItems: [] });
     }
     if (!opts.queue) {
       batchRunning = true;
@@ -1882,18 +2024,30 @@
       tokenOk = true;
       return runBatch(token, cat, todo, catalogueP);
     }).then(function (res) {
-      var ok = res ? res.added.length : 0;
+      if (opts.queue) return res;
+      var failed0 = batchItems.filter(function (i) {
+        return i.state === "failed" || i.state === "catalogue-failed";
+      });
+      if (!failed0.length) return res;
+      return autoRetryFailed(token, cat, failed0, function (m) { setStatus(m, ""); })
+        .then(function () { return res; });
+    }).then(function (res) {
+      var ok = batchItems.filter(function (i) { return i.state === "done"; }).length;
       var failedItems = batchItems.filter(function (i) {
         return i.state === "failed" || i.state === "catalogue-failed";
       });
       if (!opts.queue) {
-        setStatus("批量上传完成：成功 " + ok + " 本" +
-          (skippedCount ? "，跳过 " + skippedCount + " 本" : "") +
-          (failedItems.length ? "，失败 " + failedItems.length + " 本（点每本下面的重试）" : "") +
-          "。刷新首页就能看到。", failedItems.length ? "err" : "ok");
+        var resultText = "批量上传完成：成功 " + ok + " 本，跳过 " + skippedCount +
+          " 本（其中同名同格式 " + skippedDup + " 本），失败 " + failedItems.length + " 本。" +
+          (failedItems.length ? "\n" + failedItems.map(function (i) {
+            return "《" + i.titleEl.value.trim() + "》：" + (i.error || "上传失败");
+          }).join("\n") : "刷新首页就能看到。");
+        setStatus(resultText, failedItems.length ? "err" : "ok");
+        showUploadResult(resultText, failedItems, cat);
       }
-      return { ok: ok, skipped: skippedCount, failed: failedItems.length - prevFailed,
-               failedTitles: failedItems.map(function (i) { return i.titleEl.value.trim(); }) };
+      return { ok: ok, skipped: skippedCount, skippedDup: skippedDup, failed: failedItems.length - prevFailed,
+               failedTitles: failedItems.map(function (i) { return i.titleEl.value.trim(); }),
+               failedItems: failedItems };
     }).catch(function (err) {
       if (!tokenOk) throw err;   /* 令牌/网络问题：整队停下，队列那边报还剩几本 */
       /* 文件传了但书目没加上：这批算失败跳过，不卡住整队 */
@@ -1903,8 +2057,9 @@
       if (!opts.queue) {
         setStatus(err && err.message ? err.message : "批量上传失败，检查网络后重试。", "err");
       }
-      return { ok: 0, skipped: skippedCount, failed: failedItems.length - prevFailed,
-               failedTitles: failedItems.map(function (i) { return i.titleEl.value.trim(); }) };
+      return { ok: 0, skipped: skippedCount, skippedDup: skippedDup, failed: failedItems.length - prevFailed,
+               failedTitles: failedItems.map(function (i) { return i.titleEl.value.trim(); }),
+               failedItems: failedItems };
     }).then(function (r) {
       if (!opts.queue) { batchRunning = false; submitBtn.disabled = false; }
       return r;
@@ -1912,7 +2067,7 @@
       if (!opts.queue) {
         batchRunning = false; submitBtn.disabled = false;
         setStatus(err && err.message ? err.message : "批量上传失败，检查网络后重试。", "err");
-        return { ok: 0, skipped: skippedCount, failed: 0, failedTitles: [] };
+        return { ok: 0, skipped: skippedCount, skippedDup: skippedDup, failed: 0, failedTitles: [], failedItems: [] };
       }
       throw err;
     });
@@ -1947,8 +2102,9 @@
     var desc = $("upDesc").value.trim();
     if (!title || !author) return setStatus("书名和作者都要填。", "err");
     if (file.size > MAX_MB * 1024 * 1024) return setStatus("文件超过 " + MAX_MB + " MB，先压缩一下再传。", "err");
-    if (Z && Z.BOOKS.some(function (b) { return b.title === title; })) {
-      return setStatus("站里已经有《" + title + "》了，不用重复传。", "err");
+    var singleKey = bookKey(title, fileFormat(file));
+    if (Z && Z.BOOKS.some(function (b) { return bookKey(b.title, entryFormat(b)) === singleKey; })) {
+      return setStatus("站里已经有同名同格式的《" + title + "》了，不用重复传。", "err");
     }
 
     submitBtn.disabled = true;
