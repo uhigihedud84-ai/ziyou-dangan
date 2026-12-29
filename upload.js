@@ -1709,7 +1709,7 @@
           (q.failedItems.length ? "\n" + q.failedItems.map(function (i) {
             return "《" + i.titleEl.value.trim() + "》：" + (i.error || "上传失败");
           }).join("\n") : "刷新首页就能看到。");
-        setStatus(resultText, q.failed ? "err" : "ok");
+        setStatus("", "");   /* 结果只在下面结果框显示一处，别重复 */
         showUploadResult(resultText, q.failedItems.slice(), cat);
         zipQueue = null;   /* 传完了，清单留着看结果；再点走普通批量，已成功的会跳过 */
         submitBtn.textContent = "批量上传 " + batchItems.length + " 本";
@@ -1892,13 +1892,22 @@
       if (!remaining.length || round >= 2) return Promise.resolve(remaining);
       round++;
       var wait = round === 1 ? 3000 : 8000;
-      if (onProgress) onProgress("有 " + remaining.length + " 本失败，正在自动重试第 " + round + " 轮…");
+      var roundTotal = remaining.length;
+      if (onProgress) onProgress("有 " + roundTotal + " 本失败，马上自动重试第 " + round + " 轮…");
       return new Promise(function (r) { setTimeout(r, wait); }).then(function () {
         var chain = Promise.resolve(), still = [];
-        remaining.forEach(function (item) {
+        remaining.forEach(function (item, idx) {
           chain = chain.then(function () {
+            var title = item.titleEl.value.trim();
+            if (onProgress) onProgress("正在自动重试《" + title + "》（第 " + (idx + 1) +
+              "/本轮共 " + roundTotal + " 本，第 " + round + " 轮）…");
             return retryOneFailed(token, cat, item).then(function (ok) {
               if (!ok) still.push(item);
+              if (onProgress) onProgress(ok
+                ? "《" + title + "》重试成功 ✓（第 " + (idx + 1) + "/本轮共 " + roundTotal +
+                  " 本，第 " + round + " 轮）"
+                : "《" + title + "》重试仍失败（第 " + (idx + 1) + "/本轮共 " + roundTotal +
+                  " 本，第 " + round + " 轮）");
             });
           });
         });
@@ -2042,7 +2051,7 @@
           (failedItems.length ? "\n" + failedItems.map(function (i) {
             return "《" + i.titleEl.value.trim() + "》：" + (i.error || "上传失败");
           }).join("\n") : "刷新首页就能看到。");
-        setStatus(resultText, failedItems.length ? "err" : "ok");
+        setStatus("", "");   /* 结果只在下面结果框显示一处，别重复 */
         showUploadResult(resultText, failedItems, cat);
       }
       return { ok: ok, skipped: skippedCount, skippedDup: skippedDup, failed: failedItems.length - prevFailed,
