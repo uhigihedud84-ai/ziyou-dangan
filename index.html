@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230d" />
+    <link rel="stylesheet" href="upload.css?v=20261230e" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -641,7 +641,7 @@
       </button>
       <button type="button" class="drawer-item" id="menuUpload" hidden>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16.5v-12"/><path d="m6.5 9 5.5-5.5L17.5 9"/><path d="M4 20.5h16"/></svg>
-        <span class="grow">上传（始建者专用）</span>
+        <span class="grow">上传（管理员专用）</span>
       </button>
       <button type="button" class="drawer-item" id="menuFix">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3.5a2.8 2.8 0 0 1 4 4L8 20.5l-5 1 1-5z"/></svg>
@@ -910,6 +910,7 @@
             <div id="pubMyList"></div>
           </div>
           <div id="pubUpAddWrap">
+          <p class="pubup-msg ok" id="pubUpDirectTip" hidden>你是始建者/管理者：这里传书不用令牌，传完直接上站，不用审核。一本最大 50 MB，超过的先去“压缩工具”压一下。</p>
           <div id="pubUpLoginTip" hidden>
             <p class="pubup-msg ok">上传书籍要先登录，登录后就能传，传的书经站长审核通过后上站。</p>
             <button type="button" class="pubup-submit" id="pubUpGoLogin">去登录</button>
@@ -2698,7 +2699,7 @@
       function paintAuthBtn(){
         var s = authSession();
         var mu = document.getElementById("menuUpload");
-        if (mu) mu.hidden = !authIsAdmin(s);
+        if (mu) mu.hidden = !authCanReview(s);
         if (window.__pubUpPaint) window.__pubUpPaint();
         var avatar = document.getElementById("authAvatar");
         var icon = authBtn.querySelector("svg");
@@ -2752,6 +2753,8 @@
           document.getElementById("authAdminBtn").hidden = !authCanManageUsers(s);
           document.getElementById("authReviewBtn").hidden = !authCanReview(s);
           document.getElementById("authNoticeBtn").hidden = !authCanReview(s);
+          var mu2 = document.getElementById("menuUpload");
+          if (mu2) mu2.hidden = !authCanReview(s);
           document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + (roleNow === "admin" ? "不限" : (roleNow === "premium" || roleNow === "manager") ? DL_LIMIT_PREMIUM : DL_LIMIT_USER);
           document.getElementById("authEditEmail").value = s.user.email;
           /* 昵称输入框只在进编辑页时填，免得选头像等重绘把刚打的字刷掉 */
@@ -3188,6 +3191,9 @@
         document.getElementById("pubMyWrap").hidden = pubUpTab !== "my";
         document.getElementById("pubUpLoginTip").hidden = !!s;
         document.getElementById("pubUpForm").hidden = !s;
+        document.getElementById("pubUpDirectTip").hidden = !(s && authCanReview(s));
+        var subBtn = document.getElementById("pubUpSubmit");
+        if (subBtn && !subBtn.disabled) subBtn.textContent = (s && authCanReview(s)) ? "直接上站" : "提交审核";
         if (pubUpTab === "my") pubMyLoad();
       };
       document.getElementById("pubUpTabAdd").addEventListener("click", function(){ pubUpTab = "add"; window.__pubUpPaint(); });
@@ -3247,13 +3253,16 @@
             body: isZip ? pubUpPrepared.blob : pubUpFile
           }).then(function(res){
             if (!res.ok) throw new Error("storage " + res.status);
+            var direct = authCanReview(s);
             return authFetch("/rest/v1/pending_books", {
               user_id: s.user.id, email: s.user.email, title: title, author: author, descr: desc,
-              format: ext, file_path: path, file_name: upName, size_bytes: upSize
-            }, s.access_token, "POST", { "Prefer": "return=minimal" });
+              format: ext, file_path: path, file_name: upName, size_bytes: upSize,
+              status: direct ? "approved" : "pending"
+            }, s.access_token, "POST", { "Prefer": "return=representation" });
           }).then(function(r){
             if (!r.ok) throw new Error("table " + r.status);
-            btn.disabled = false; btn.textContent = "提交审核";
+            var landed = (Array.isArray(r.data) && r.data[0] && r.data[0].status) || "";
+            btn.disabled = false; btn.textContent = authCanReview(s) ? "直接上站" : "提交审核";
             pubUpPrepared = null;
             pubUpSetFile(null);
             document.getElementById("pubUpFile").value = "";
@@ -3261,9 +3270,16 @@
             document.getElementById("pubUpAuthor").value = "";
             document.getElementById("pubUpDesc").value = "";
             document.getElementById("pubUpRights").checked = false;
-            pubUpMsg("上传成功，已进待审核。通过后这本书就会上站，在上面“我的上传”里能看状态。", true);
+            if (landed === "approved"){
+              pubUpMsg("上传成功，已经直接上站了，刷新首页就能看到。", true);
+              loadApprovedBooks();
+            } else if (authCanReview(s)){
+              pubUpMsg("上传成功，但进了待审核：管理者直传还没开通（等始建者在 Supabase 跑完管理者 SQL）。先在资料卡“待审核”里通过一下。", true);
+            } else {
+              pubUpMsg("上传成功，已进待审核。通过后这本书就会上站，在上面“我的上传”里能看状态。", true);
+            }
           }).catch(function(){
-            btn.disabled = false; btn.textContent = "提交审核";
+            btn.disabled = false; btn.textContent = authCanReview(s) ? "直接上站" : "提交审核";
             pubUpMsg("上传没成功，检查一下网络再试。一直不行可能是站长还没开通待审核。");
           });
         });
@@ -4021,6 +4037,14 @@
       document.getElementById("menuFix").addEventListener("click", function(){
         closeMenu(function(){ showSimpleView("fix", false); });
       });
+      document.getElementById("menuUpload").addEventListener("click", function(e){
+        var s = authSession();
+        if (s && authCanReview(s) && !authIsAdmin(s)){
+          e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+          pubUpTab = "add";
+          closeMenu(function(){ showSimpleView("pubUpload", false); if (window.__pubUpPaint) window.__pubUpPaint(); });
+        }
+      }, true);
       document.getElementById("menuPubUpload").addEventListener("click", function(){
         closeMenu(function(){ showSimpleView("pubUpload", false); if (window.__pubUpPaint) window.__pubUpPaint(); });
       });
@@ -4319,7 +4343,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230d" defer></script>
+<script src="upload.js?v=20261230e" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
