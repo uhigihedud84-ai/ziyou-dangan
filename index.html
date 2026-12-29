@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229g" />
+    <link rel="stylesheet" href="upload.css?v=20261229h" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -181,7 +181,9 @@
       .auth-user-email{word-break:break-all;text-align:center;font-size:15px;font-weight:600;margin:6px 0 18px}
       .admin-search{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:10px 12px;font-size:14.5px;font-family:inherit;margin:0 0 10px}
       .admin-search:focus{outline:2px solid var(--teal);outline-offset:-1px;border-color:transparent}
-      .admin-list{max-height:46vh;overflow-y:auto;margin:0 0 12px;text-align:left}
+      .admin-count{font-size:12px;color:var(--muted);margin:0 0 6px;text-align:left}
+      .admin-list{margin:0 0 8px;text-align:left}
+      .admin-more{width:100%;background:none;border:1px solid var(--line);color:var(--teal-dark);border-radius:8px;padding:7px 0;font-size:13px;cursor:pointer;margin:0 0 10px}
       .admin-row{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;padding:7px 2px;border-bottom:1px solid var(--line)}
       .admin-row:last-child{border-bottom:0}
       .admin-main{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -500,8 +502,10 @@
         <h3>管理用户</h3>
         <p class="auth-sub">升级高级账户每天可下载 50 本，基本账户 20 本</p>
         <input type="search" class="admin-search" id="authAdminSearch" placeholder="搜索邮箱或昵称" autocomplete="off" />
+        <p class="admin-count" id="authAdminCount"></p>
         <p class="auth-msg" id="authAdminMsg" hidden></p>
         <div class="admin-list" id="authAdminList"></div>
+        <button type="button" class="admin-more" id="authAdminMore" hidden>展开更多</button>
         <button type="button" class="profile-back" id="authAdminBack">‹ 返回</button>
       </div>
       <div id="authEditWrap" hidden>
@@ -2724,6 +2728,7 @@
         m.textContent = t || ""; m.hidden = !t; m.classList.toggle("ok", !!ok);
       }
       var authAdminRows = [];
+      var authAdminShow = 5;
       function authAdminRender(rows){
         authAdminRows = rows || [];
         authAdminPaint();
@@ -2731,7 +2736,11 @@
       function authAdminPaint(){
         var box = document.getElementById("authAdminList");
         box.textContent = "";
+        var moreBtn = document.getElementById("authAdminMore");
+        var countEl = document.getElementById("authAdminCount");
         if (!authAdminRows.length){
+          countEl.textContent = "";
+          moreBtn.hidden = true;
           authAdminMsgShow("还没有用户记录。等有人登录过，这里就会出现。", true);
           return;
         }
@@ -2740,12 +2749,18 @@
           return String(row.email || "").toLowerCase().indexOf(q) !== -1
             || String(row.nickname || "").toLowerCase().indexOf(q) !== -1;
         }) : authAdminRows;
+        countEl.textContent = q
+          ? "找到 " + rows.length + " 人（共 " + authAdminRows.length + " 人）"
+          : "共 " + authAdminRows.length + " 人";
         if (!rows.length){
+          moreBtn.hidden = true;
           authAdminMsgShow("没找到这个用户", true);
           return;
         }
         authAdminMsgShow("");
-        rows.forEach(function(row){
+        moreBtn.hidden = rows.length <= 5;
+        moreBtn.textContent = authAdminShow >= rows.length ? "收起" : "展开更多";
+        rows.slice(0, authAdminShow).forEach(function(row){
           var div = document.createElement("div"); div.className = "admin-row";
           var main = document.createElement("div"); main.className = "admin-main";
           var em = document.createElement("span"); em.className = "admin-email";
@@ -2799,7 +2814,7 @@
         var s = authSession();
         if (!s || !authIsAdmin(s)) return;
         authAdminMsgShow("正在加载用户列表…", true);
-        authFetch("/rest/v1/profiles?select=user_id,email,nickname,role,created_at&order=created_at.asc",
+        authFetch("/rest/v1/profiles?select=user_id,email,nickname,role,created_at&order=created_at.desc",
           null, s.access_token, "GET")
           .then(function(r){
             if (r.ok && Array.isArray(r.data)) authAdminRender(r.data);
@@ -2814,10 +2829,21 @@
             authAdminMsgShow("连不上服务器，检查一下网络再试。");
           });
       }
-      document.getElementById("authAdminSearch").addEventListener("input", authAdminPaint);
+      document.getElementById("authAdminSearch").addEventListener("input", function(){
+        authAdminShow = 5; authAdminPaint();
+      });
+      document.getElementById("authAdminMore").addEventListener("click", function(){
+        var q = document.getElementById("authAdminSearch").value.trim().toLowerCase();
+        var total = q ? authAdminRows.filter(function(row){
+          return String(row.email || "").toLowerCase().indexOf(q) !== -1
+            || String(row.nickname || "").toLowerCase().indexOf(q) !== -1;
+        }).length : authAdminRows.length;
+        authAdminShow = authAdminShow >= total ? 5 : authAdminShow + 5;
+        authAdminPaint();
+      });
       document.getElementById("authAdminBtn").addEventListener("click", function(){
         if (!authIsAdmin()) return;
-        authManaging = true; authEditing = false; document.getElementById("authAdminSearch").value = ""; paintAuth(); authAdminLoad();
+        authManaging = true; authEditing = false; document.getElementById("authAdminSearch").value = ""; authAdminShow = 5; paintAuth(); authAdminLoad();
       });
       document.getElementById("authAdminBack").addEventListener("click", function(){
         authManaging = false; paintAuth();
@@ -3583,7 +3609,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229g" defer></script>
+<script src="upload.js?v=20261229h" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
