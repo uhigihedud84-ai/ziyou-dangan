@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230h" />
+    <link rel="stylesheet" href="upload.css?v=20261230i" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -477,6 +477,27 @@
       .form-box .f-msg{font-size:14px;line-height:1.7;margin:12px 0}
       .form-box .f-msg a{color:var(--teal)}
       .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+
+      /* 顶栏统一对齐：所有元素同高 40px、垂直居中、间距均匀 */
+      .site-in{align-items:center;gap:6px;padding-top:6px;padding-bottom:6px}
+      .site-in .logo{height:40px;display:flex;align-items:center;padding:0 2px;line-height:1}
+      .site-in .theme-btn{width:40px;height:40px;margin-left:0}
+      .site-in nav{display:flex;align-items:center;gap:4px}
+      .site-in nav button{height:40px;display:flex;align-items:center;justify-content:center;line-height:1;padding-top:0;padding-bottom:0}
+      .site-in .auth-btn{padding-left:6px;padding-right:6px}
+      .site-in .auth-btn.on{padding:0 4px}
+      .site-in .auth-avatar{width:32px;height:32px}
+      .site-in .notice-btn{width:40px}
+      .site-in #navHome{padding-left:8px;padding-right:8px}
+      .site-in .menu-btn{width:40px}
+      .site-in svg{display:block;flex:none}
+      @media (max-width:560px){
+        .site-in{gap:2px;padding-left:10px;padding-right:10px}
+        .site-in .logo{font-size:17px}
+        .site-in nav{gap:0}
+        .site-in .auth-btn{padding-left:4px;padding-right:4px}
+        .site-in #navHome{padding-left:6px;padding-right:6px}
+      }
 
     </style>
   </head>
@@ -4475,7 +4496,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230h" defer></script>
+<script src="upload.js?v=20261230i" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
