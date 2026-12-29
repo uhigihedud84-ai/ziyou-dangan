@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229i" />
+    <link rel="stylesheet" href="upload.css?v=20261229j" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -983,9 +983,15 @@
           return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
         });
       }
+      var byIdMap = null, byIdSig = "";
       function byId(id){
-        for (var i = 0; i < BOOKS.length; i++) if (BOOKS[i].id === id) return BOOKS[i];
-        return null;
+        /* 书目后台合并后长度/首尾会变，签名变了才重建索引，详情打开不用逐本扫 */
+        var sig = BOOKS.length + "|" + (BOOKS[0] && BOOKS[0].id) + "|" + (BOOKS[BOOKS.length-1] && BOOKS[BOOKS.length-1].id);
+        if (!byIdMap || sig !== byIdSig){
+          byIdMap = {}; byIdSig = sig;
+          BOOKS.forEach(function(b){ if (b && b.id) byIdMap[b.id] = b; });
+        }
+        return byIdMap[id] || null;
       }
       function shelfSize(){
         var n = 0; for (var k in shelf) if (shelf[k]) n++;
@@ -1001,7 +1007,8 @@
         if (book.coverImg){
           /* 首屏封面立即解码，其余懒加载，刷新不卡在整页封面解码上 */
           var eager = idx != null && idx < 12;
-          return '<div class="cover"><img loading="' + (eager ? "eager" : "lazy") + '" decoding="async"' + (eager ? ' fetchpriority="high"' : '') + ' src="' + esc(book.coverImg) + '" alt="' + esc(book.coverAlt || book.title) + '"></div>';
+          var src = /^data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+$/.test(book.coverImg) ? book.coverImg : esc(book.coverImg);
+          return '<div class="cover"><img loading="' + (eager ? "eager" : "lazy") + '" decoding="async"' + (eager ? ' fetchpriority="high"' : '') + ' src="' + src + '" alt="' + esc(book.coverAlt || book.title) + '"></div>';
         }
         var shortAuthor = book.author.split("（")[0].replace(/ 编选$/, "");
         var subMatch = book.title.match(/（(.*?)）/);
@@ -1065,6 +1072,7 @@
       function filtersActive(){
         return !!(state.exact || state.yearFrom || state.yearTo || state.lang || state.format || state.content);
       }
+      var hayCache = new WeakMap(), qPartsCache = { q: null, parts: [] };
       function matches(book){
         if (state.shelfOnly && !shelf[book.id]) return false;
         if (state.cat !== "all" && book.cat !== state.cat) return false;
@@ -1081,9 +1089,23 @@
         if (!q) return true;
         if (state.exact)
           return (book.title || "").trim().toLowerCase() === q || (book.author || "").trim().toLowerCase() === q;
-        var hay = (book.title + " " + book.author + " " + (book.keywords || "") + " " + CAT_LABEL[book.cat]).toLowerCase();
-        if (state.full) hay += " " + book.desc.toLowerCase() + " " + book.year + " " + book.rights;
-        return q.split(/\s+/).every(function(part){ return hay.indexOf(part) !== -1; });
+        /* 搜索串每本书只拼一次并缓存（207本逐字敲时反复拼很费手机），
+           书名/作者被改过时缓存串对不上会自动重拼 */
+        var hay = hayCache.get(book);
+        var stamp = book.title + "|" + book.author + "|" + (book.keywords || "");
+        if (!hay || hay.stamp !== stamp){
+          hay = { stamp: stamp,
+                  base: (book.title + " " + book.author + " " + (book.keywords || "") + " " + CAT_LABEL[book.cat]).toLowerCase(),
+                  full: "" };
+          hayCache.set(book, hay);
+        }
+        var text = hay.base;
+        if (state.full){
+          if (!hay.full) hay.full = hay.base + " " + (book.desc || "").toLowerCase() + " " + book.year + " " + book.rights;
+          text = hay.full;
+        }
+        if (qPartsCache.q !== q) qPartsCache = { q: q, parts: q.split(/\s+/) };
+        return qPartsCache.parts.every(function(part){ return text.indexOf(part) !== -1; });
       }
       /* 筛选下拉只放书目里真实存在的选项，书目后台更新后跟着刷新 */
       function fillSelect(id, placeholder, values, labels){
@@ -1098,7 +1120,12 @@
         }).join("");
         el.value = values.indexOf(cur) >= 0 ? cur : "";
       }
+      var filterOptSig = "";
       function refreshFilterOptions(){
+        /* 书目没变就别每次渲染都重算筛选选项（逐本归类含正则匹配） */
+        var sig = BOOKS.length + "|" + (BOOKS[0] && BOOKS[0].id) + "|" + (BOOKS[BOOKS.length-1] && BOOKS[BOOKS.length-1].id);
+        if (sig === filterOptSig) return;
+        filterOptSig = sig;
         var years = {}, langs = {}, formats = {}, contents = {};
         BOOKS.forEach(function(b){
           var y = bookYear(b); if (y != null) years[y] = true;
@@ -1594,12 +1621,24 @@
 
       document.getElementById("searchForm").addEventListener("submit", function(e){
         e.preventDefault();
+        if (typeof qTimer !== "undefined" && qTimer) clearTimeout(qTimer);
         state.q = qInput.value;
         setShelfOnly(false);
         renderList();
         document.getElementById("recTitle").scrollIntoView({ behavior: "smooth", block: "start" });
       });
-      qInput.addEventListener("input", function(){
+      var qTimer = null;
+      qInput.addEventListener("input", function(e){
+        /* 中文输入法组字中不搜、敲字停120ms再搜：逐字整页重渲染手机会卡 */
+        if (e.isComposing) return;
+        clearTimeout(qTimer);
+        qTimer = setTimeout(function(){
+          state.q = qInput.value;
+          if (state.shelfOnly) setShelfOnly(false); else renderList();
+        }, 120);
+      });
+      qInput.addEventListener("compositionend", function(){
+        clearTimeout(qTimer);
         state.q = qInput.value;
         if (state.shelfOnly) setShelfOnly(false); else renderList();
       });
@@ -1898,6 +1937,7 @@
           return new Promise(function(resolve, reject){
             var sc = document.createElement("script");
             var timer = setTimeout(function(){ sc.remove(); reject(new Error("lib timeout")); }, 9000);
+            sc.async = false; /* 并行下载、按插入顺序执行，epub.js 依赖的 JSZip 先就位 */
             sc.src = url;
             sc.onload = function(){ clearTimeout(timer); window[globalName] ? resolve(window[globalName]) : reject(new Error("no global")); };
             sc.onerror = function(){ clearTimeout(timer); sc.remove(); reject(new Error("lib error")); };
@@ -1912,7 +1952,7 @@
         zipUrls.push("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
         var epubUrls = mirrors.map(function(h){ return "https://" + h + "/npm/epubjs@0.3.93/dist/epub.min.js"; });
         epubUrls.push("https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.93/epub.min.js");
-        return loadScriptOnce(zipUrls, "JSZip").then(function(){ return loadScriptOnce(epubUrls, "ePub"); });
+        return Promise.all([loadScriptOnce(zipUrls, "JSZip"), loadScriptOnce(epubUrls, "ePub")]);
       }
       /* 把一本 EPUB 的文件拉齐成 ArrayBuffer：直存/分片/旧存三条路 */
       function fetchEpubBytes(book, onPct){
@@ -3609,7 +3649,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229i" defer></script>
+<script src="upload.js?v=20261229j" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
