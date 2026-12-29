@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229d" />
+    <link rel="stylesheet" href="upload.css?v=20261229e" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -179,6 +179,15 @@
       .auth-switch{margin:14px 0 0;text-align:center;color:var(--muted);font-size:13.5px}
       .auth-switch button{background:none;border:0;color:var(--teal-dark);font-size:13.5px;cursor:pointer;padding:2px;text-decoration:underline;text-underline-offset:3px}
       .auth-user-email{word-break:break-all;text-align:center;font-size:15px;font-weight:600;margin:6px 0 18px}
+      .admin-list{max-height:46vh;overflow-y:auto;margin:0 0 12px;text-align:left}
+      .admin-row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}
+      .admin-row:last-child{border-bottom:0}
+      .admin-main{flex:1;min-width:0}
+      .admin-email{font-size:14px;font-weight:600;word-break:break-all}
+      .admin-sub{font-size:12.5px;color:var(--muted);margin-top:2px;word-break:break-all}
+      .admin-role{flex:none;font-size:12px;font-weight:700;color:var(--teal-dark)}
+      .admin-act{flex:none;background:none;border:1px solid var(--line);color:var(--teal-dark);border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer}
+      .admin-act[disabled]{opacity:.55;cursor:default}
       .auth-logout{width:100%;background:none;color:var(--err);border:1px solid var(--line);border-radius:9px;padding:11px 0;font-size:14.5px;cursor:pointer}
       .auth-logout:hover{background:var(--chip-bg)}
       /* 登录后圆头像 + 资料卡 */
@@ -475,13 +484,21 @@
         <div class="profile-banner"></div>
         <button type="button" class="profile-avatar" id="profileAvatar" aria-label="更换头像" title="点这里换头像"></button>
         <p class="profile-name" id="profileName"></p>
-        <span class="profile-badge">基本账户</span>
+        <span class="profile-badge" id="profileBadge">基本账户</span>
         <div class="profile-stats">
           <div class="profile-stat"><div class="num" id="profileDlNum">0/20</div><div class="lab">今日已下载 · 每日限额</div></div>
           <div class="profile-stat"><div class="num">正常</div><div class="lab">账号状态</div></div>
         </div>
         <button type="button" class="profile-edit" id="authEditBtn">✎ 编辑个人资料</button>
+        <button type="button" class="profile-edit" id="authAdminBtn" hidden>管理用户</button>
         <button type="button" class="auth-logout" id="authLogout">退出登录</button>
+      </div>
+      <div id="authAdminWrap" hidden>
+        <h3>管理用户</h3>
+        <p class="auth-sub">升级高级账户每天可下载 50 本，基本账户 20 本</p>
+        <p class="auth-msg" id="authAdminMsg" hidden></p>
+        <div class="admin-list" id="authAdminList"></div>
+        <button type="button" class="profile-back" id="authAdminBack">‹ 返回</button>
       </div>
       <div id="authEditWrap" hidden>
         <h3>编辑个人资料</h3>
@@ -2206,6 +2223,11 @@
       var authCard = document.getElementById("authCard");
       var authMode = "login"; /* login | signup */
       var authEditing = false;
+      var authManaging = false;
+      var ADMIN_EMAIL = "uhigihedud84@gmail.com";
+      var authProfileRole = "basic";
+      var authProfileFor = "";
+      var authProfileSyncing = false;
       var authAvatarPending = undefined; /* undefined=没改头像，null=移除，字符串=新头像data URI */
       var authBusy = false;
       var authRefreshTimer = null;
@@ -2243,11 +2265,12 @@
         if (ms > 2147483000) ms = 2147483000;
         authRefreshTimer = setTimeout(function(){ authRefresh(); }, ms);
       }
-      function authFetch(path, body, token, method){
+      function authFetch(path, body, token, method, extraHeaders){
         var ctrl = ("AbortController" in window) ? new AbortController() : null;
         var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 15000) : null;
         var headers = { "apikey": AUTH_KEY, "Content-Type": "application/json" };
         if (token) headers["Authorization"] = "Bearer " + token;
+        if (extraHeaders) for (var hk in extraHeaders) headers[hk] = extraHeaders[hk];
         return fetch(AUTH_URL + path, {
           method: method || "POST",
           headers: headers,
@@ -2300,6 +2323,49 @@
         var d = s && s.user && s.user.user_metadata && s.user.user_metadata.avatar_data;
         return (typeof d === "string" && d.indexOf("data:image/") === 0) ? d : "";
       }
+      function authIsAdmin(s){
+        s = s || authSession();
+        return !!(s && String(s.user.email || "").toLowerCase() === ADMIN_EMAIL);
+      }
+      function authRole(s){
+        s = s || authSession();
+        if (!s) return "guest";
+        if (authIsAdmin(s)) return "admin";
+        return authProfileRole === "premium" ? "premium" : "basic";
+      }
+      function authRoleLabel(role){
+        return role === "admin" ? "管理员" : role === "premium" ? "高级账户" : "基本账户";
+      }
+      function authSyncProfile(){
+        var s = authSession();
+        if (!s || !s.user.id || authProfileSyncing) return Promise.resolve(false);
+        authProfileSyncing = true;
+        var nick = (s.user.user_metadata && s.user.user_metadata.nickname) || "";
+        return authFetch("/rest/v1/profiles?on_conflict=user_id",
+          { user_id: s.user.id, email: s.user.email, nickname: nick },
+          s.access_token, "POST",
+          { "Prefer": "resolution=merge-duplicates,return=representation" })
+          .then(function(r){
+            authProfileSyncing = false;
+            var cur = authSession();
+            if (!cur || cur.user.id !== s.user.id) return false;
+            if (r.ok && Array.isArray(r.data) && r.data[0]){
+              authProfileRole = r.data[0].role || "basic";
+              authProfileFor = s.user.id;
+              paintAuth();
+              return true;
+            }
+            /* 表还没建/请求失败：回退基本账户，不打扰普通用户 */
+            authProfileRole = "basic"; authProfileFor = s.user.id;
+            paintAuth();
+            return false;
+          }).catch(function(){
+            authProfileSyncing = false;
+            authProfileRole = "basic"; authProfileFor = s.user.id;
+            paintAuth();
+            return false;
+          });
+      }
       function paintAvatarEl(el, s, data){
         if (!el) return;
         if (data === undefined) data = authAvatarData(s);
@@ -2315,7 +2381,7 @@
       /* 下载限额（前端计数）：未登录每天5本，登录每天20本；
          同一本书同一天重复点只算1本。清缓存/直达链接能绕过，是软限额。 */
       var DL_QUOTA_KEY = "ziyou_dl_quota_v1";
-      var DL_LIMIT_GUEST = 5, DL_LIMIT_USER = 20;
+      var DL_LIMIT_GUEST = 5, DL_LIMIT_USER = 20, DL_LIMIT_PREMIUM = 50;
       function dlToday(){
         var d = new Date(), pad = function(n){ return (n < 10 ? "0" : "") + n; };
         return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -2333,7 +2399,11 @@
       }
       function dlIdentity(){
         var s = authSession();
-        if (s && s.user.id) return { user: true, id: s.user.id, limit: DL_LIMIT_USER };
+        if (s && s.user.id){
+          var role = authRole(s);
+          var limit = role === "admin" ? Infinity : role === "premium" ? DL_LIMIT_PREMIUM : DL_LIMIT_USER;
+          return { user: true, id: s.user.id, limit: limit, role: role };
+        }
         return { user: false, id: "", limit: DL_LIMIT_GUEST };
       }
       function dlTodayList(q, ident){
@@ -2413,15 +2483,19 @@
         authBtn.setAttribute("aria-expanded", authOpen ? "true" : "false");
         var s = authSession();
         document.getElementById("authFormWrap").hidden = !!s;
-        document.getElementById("authUserWrap").hidden = !s || authEditing;
+        document.getElementById("authUserWrap").hidden = !s || authEditing || authManaging;
         document.getElementById("authEditWrap").hidden = !s || !authEditing;
+        document.getElementById("authAdminWrap").hidden = !s || !authManaging || !authIsAdmin(s);
         if (s){
           paintAvatarEl(document.getElementById("profileAvatar"), s);
           var effAvatar = authAvatarPending !== undefined ? (authAvatarPending || "") : authAvatarData(s);
           paintAvatarEl(document.getElementById("editAvatar"), s, effAvatar);
           document.getElementById("authAvatarRemove").hidden = !effAvatar;
           document.getElementById("profileName").textContent = authNickname(s);
-          document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + DL_LIMIT_USER;
+          var roleNow = authRole(s);
+          document.getElementById("profileBadge").textContent = authRoleLabel(roleNow);
+          document.getElementById("authAdminBtn").hidden = !authIsAdmin(s);
+          document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + (roleNow === "admin" ? "不限" : roleNow === "premium" ? DL_LIMIT_PREMIUM : DL_LIMIT_USER);
           document.getElementById("authEditEmail").value = s.user.email;
           /* 昵称输入框只在进编辑页时填，免得选头像等重绘把刚打的字刷掉 */
         }
@@ -2440,6 +2514,7 @@
         if (authOpen) return;
         authOpen = true;
         authEditing = false;
+        authManaging = false;
         authAvatarPending = undefined;
         authSetMsg("");
         paintAuth();
@@ -2504,7 +2579,9 @@
           authBusy = false;
           if (r.ok && r.data && r.data.access_token){
             authSaveSession(r.data);
+            authProfileRole = "basic"; authProfileFor = "";
             paintAuthBtn();
+            authSyncProfile();
             document.getElementById("authPassword").value = "";
             closeAuth();
             return;
@@ -2627,6 +2704,7 @@
             }
             authAvatarPending = undefined;
             paintAuthBtn();
+            authSyncProfile();
             authEditing = false; paintAuth();
             return;
           }
@@ -2637,8 +2715,81 @@
           editMsg("连不上服务器，你填的昵称和选的头像都还在，检查一下网络再点一次保存。");
         });
       });
+      function authAdminMsgShow(t, ok){
+        var m = document.getElementById("authAdminMsg");
+        m.textContent = t || ""; m.hidden = !t; m.classList.toggle("ok", !!ok);
+      }
+      function authAdminRender(rows){
+        var box = document.getElementById("authAdminList");
+        box.textContent = "";
+        if (!rows.length){
+          authAdminMsgShow("还没有用户记录。等有人登录过，这里就会出现。", true);
+          return;
+        }
+        authAdminMsgShow("");
+        rows.forEach(function(row){
+          var div = document.createElement("div"); div.className = "admin-row";
+          var main = document.createElement("div"); main.className = "admin-main";
+          var em = document.createElement("div"); em.className = "admin-email";
+          em.textContent = row.email || "(没邮箱)";
+          var sub = document.createElement("div"); sub.className = "admin-sub";
+          var when = row.created_at ? String(row.created_at).slice(0, 10) : "";
+          sub.textContent = [row.nickname || "", when ? "注册 " + when : ""].filter(Boolean).join(" · ");
+          main.appendChild(em); main.appendChild(sub);
+          var roleEl = document.createElement("span"); roleEl.className = "admin-role";
+          roleEl.textContent = authRoleLabel(row.role);
+          div.appendChild(main); div.appendChild(roleEl);
+          if (row.role !== "admin"){
+            var btn = document.createElement("button");
+            btn.type = "button"; btn.className = "admin-act";
+            btn.textContent = row.role === "premium" ? "降回基本" : "升级高级";
+            btn.addEventListener("click", function(){
+              var s = authSession(); if (!s) return;
+              btn.disabled = true; btn.textContent = "处理中…";
+              var next = row.role === "premium" ? "basic" : "premium";
+              authFetch("/rest/v1/profiles?user_id=eq." + encodeURIComponent(row.user_id),
+                { role: next }, s.access_token, "PATCH",
+                { "Prefer": "return=representation" })
+                .then(function(r){
+                  if (r.ok){ authAdminLoad(); }
+                  else { btn.disabled = false; btn.textContent = row.role === "premium" ? "降回基本" : "升级高级"; authAdminMsgShow("改动没成功，检查一下网络再试。"); }
+                }).catch(function(){
+                  btn.disabled = false; btn.textContent = row.role === "premium" ? "降回基本" : "升级高级";
+                  authAdminMsgShow("连不上服务器，检查一下网络再试。");
+                });
+            });
+            div.appendChild(btn);
+          }
+          box.appendChild(div);
+        });
+      }
+      function authAdminLoad(){
+        var s = authSession();
+        if (!s || !authIsAdmin(s)) return;
+        authAdminMsgShow("正在加载用户列表…", true);
+        authFetch("/rest/v1/profiles?select=user_id,email,nickname,role,created_at&order=created_at.asc",
+          null, s.access_token, "GET")
+          .then(function(r){
+            if (r.ok && Array.isArray(r.data)) authAdminRender(r.data);
+            else {
+              document.getElementById("authAdminList").textContent = "";
+              authAdminMsgShow("用户表还没建好。先按指导把 SQL 粘贴到 Supabase 的 SQL Editor 运行一次，再回来刷新。");
+            }
+          }).catch(function(){
+            document.getElementById("authAdminList").textContent = "";
+            authAdminMsgShow("连不上服务器，检查一下网络再试。");
+          });
+      }
+      document.getElementById("authAdminBtn").addEventListener("click", function(){
+        if (!authIsAdmin()) return;
+        authManaging = true; authEditing = false; paintAuth(); authAdminLoad();
+      });
+      document.getElementById("authAdminBack").addEventListener("click", function(){
+        authManaging = false; paintAuth();
+      });
       document.getElementById("authLogout").addEventListener("click", function(){
         var s = authSession();
+        authProfileRole = "basic"; authProfileFor = ""; authManaging = false;
         authClearSession();
         paintAuthBtn();
         closeAuth();
@@ -2650,8 +2801,8 @@
       (function(){
         var s = authSession();
         if (!s) return;
-        if (s.expires_at && s.expires_at - Math.floor(Date.now() / 1000) < 120) authRefresh();
-        else authScheduleRefresh();
+        if (s.expires_at && s.expires_at - Math.floor(Date.now() / 1000) < 120) authRefresh().then(function(){ authSyncProfile(); });
+        else { authScheduleRefresh(); authSyncProfile(); }
       })();
       function renderNoticeManage(){
         var box = document.getElementById("noticeManageList");
@@ -3397,7 +3548,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229d" defer></script>
+<script src="upload.js?v=20261229e" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
