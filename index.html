@@ -16,7 +16,8 @@
     <meta name="apple-mobile-web-app-title" content="自由档案" />
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261228j" />
+    <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
+    <link rel="stylesheet" href="upload.css?v=20261229a" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -148,6 +149,39 @@
       .notice-fold-arrow{display:inline-block;transition:transform .2s ease}
       .notice-fold-toggle[aria-expanded="true"] .notice-fold-arrow{transform:rotate(90deg)}
       @media (prefers-reduced-motion: reduce){ .notice-panel{transition:none} }
+      /* 登录按钮（铃铛左边）+ 登录/注册弹窗 */
+      .auth-btn{flex:none;display:flex;align-items:center;gap:4px;background:none;border:0;color:var(--muted);font-size:13.5px;padding:7px 6px;cursor:pointer;border-radius:8px;white-space:nowrap;max-width:128px}
+      .auth-btn:hover{color:var(--teal-dark)}
+      .auth-btn svg{flex:none}
+      .auth-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .auth-btn.on{color:var(--teal-dark);font-weight:600}
+      @media (max-width:420px){ .auth-btn{max-width:96px;padding:7px 4px} }
+      .auth-mask{position:fixed;inset:0;background:rgba(10,18,26,.45);z-index:90;opacity:0;pointer-events:none;transition:opacity .22s ease}
+      .auth-mask.open{opacity:1;pointer-events:auto}
+      .auth-card{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);width:min(380px,calc(100vw - 32px));z-index:91;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 16px 48px rgba(0,0,0,.35);padding:22px 22px 20px;opacity:0;pointer-events:none;transition:opacity .22s ease,transform .22s ease;backdrop-filter:blur(14px)}
+      .auth-card.open{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+      .auth-card h3{margin:0 0 4px;font-size:17px;font-weight:700;text-align:center}
+      .auth-sub{margin:0 0 16px;color:var(--muted);font-size:13px;text-align:center}
+      .auth-close{position:absolute;top:8px;right:10px;width:34px;height:34px;background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer;border-radius:50%;line-height:1}
+      .auth-close:hover{color:var(--ink);background:var(--chip-bg)}
+      .auth-tabs{display:flex;background:var(--chip-bg);border-radius:10px;padding:3px;margin:0 0 16px}
+      .auth-tabs button{flex:1;background:none;border:0;color:var(--muted);font-size:14px;padding:8px 0;cursor:pointer;border-radius:8px}
+      .auth-tabs button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:700;box-shadow:var(--shadow)}
+      .auth-field{margin:0 0 12px}
+      .auth-field label{display:block;font-size:13.5px;font-weight:600;margin:0 0 5px}
+      .auth-field input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:11px 12px;font-size:15px;font-family:inherit}
+      .auth-field input:focus{outline:2px solid var(--teal);outline-offset:-1px;border-color:transparent}
+      .auth-msg{font-size:13.5px;line-height:1.6;margin:0 0 12px;color:var(--err)}
+      .auth-msg.ok{color:var(--ok)}
+      .auth-submit{width:100%;background:var(--btn);color:#fff;border:0;border-radius:9px;padding:12px 0;font-size:15px;font-weight:600;cursor:pointer}
+      .auth-submit:hover{background:var(--btn-hover)}
+      .auth-submit[disabled]{opacity:.55;cursor:default}
+      .auth-switch{margin:14px 0 0;text-align:center;color:var(--muted);font-size:13.5px}
+      .auth-switch button{background:none;border:0;color:var(--teal-dark);font-size:13.5px;cursor:pointer;padding:2px;text-decoration:underline;text-underline-offset:3px}
+      .auth-user-email{word-break:break-all;text-align:center;font-size:15px;font-weight:600;margin:6px 0 18px}
+      .auth-logout{width:100%;background:none;color:var(--err);border:1px solid var(--line);border-radius:9px;padding:11px 0;font-size:14.5px;cursor:pointer}
+      .auth-logout:hover{background:var(--chip-bg)}
+      @media (prefers-reduced-motion: reduce){ .auth-mask,.auth-card{transition:none} }
 
       /* 标语 + 横幅 */
       .slogan{text-align:center;color:var(--muted);font-style:italic;font-size:clamp(11.5px,3.9vw,15px);margin:14px 0 11px;letter-spacing:0;white-space:nowrap}
@@ -369,6 +403,10 @@
         </button>
         <div class="spacer"></div>
         <nav>
+          <button type="button" class="auth-btn" id="authBtn" aria-label="登录" aria-expanded="false">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5"/></svg>
+            <span id="authBtnText">登录</span>
+          </button>
           <button type="button" class="notice-btn" id="noticeBtn" aria-label="通知" aria-expanded="false">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5v-5a6 6 0 0 1 12 0v5l1.6 2.8H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg>
             <span class="notice-dot" id="noticeDot" hidden></span>
@@ -384,6 +422,38 @@
         <div id="noticeList"></div>
       </div>
     </header>
+
+    <div class="auth-mask" id="authMask"></div>
+    <div class="auth-card" id="authCard" role="dialog" aria-modal="true" aria-label="登录" aria-hidden="true">
+      <button type="button" class="auth-close" id="authClose" aria-label="关闭">×</button>
+      <div id="authFormWrap">
+        <h3 id="authTitle">登录自由档案</h3>
+        <p class="auth-sub">用邮箱登录，以后上传、审核都用这个账号</p>
+        <div class="auth-tabs" role="group" aria-label="登录或注册">
+          <button type="button" id="authTabLogin" aria-pressed="true">登录</button>
+          <button type="button" id="authTabSignup" aria-pressed="false">注册</button>
+        </div>
+        <form id="authForm" novalidate>
+          <div class="auth-field">
+            <label for="authEmail">邮箱</label>
+            <input type="email" id="authEmail" autocomplete="email" inputmode="email" placeholder="you@example.com" />
+          </div>
+          <div class="auth-field">
+            <label for="authPassword">密码</label>
+            <input type="password" id="authPassword" autocomplete="current-password" placeholder="至少 6 位" />
+          </div>
+          <p class="auth-msg" id="authMsg" hidden></p>
+          <button type="submit" class="auth-submit" id="authSubmit">登录</button>
+        </form>
+        <p class="auth-switch" id="authSwitchLine">还没有账号？<button type="button" id="authSwitch">去注册</button></p>
+      </div>
+      <div id="authUserWrap" hidden>
+        <h3>我的账号</h3>
+        <p class="auth-sub">已登录</p>
+        <p class="auth-user-email" id="authUserEmail"></p>
+        <button type="button" class="auth-logout" id="authLogout">退出登录</button>
+      </div>
+    </div>
 
 
     <div class="drawer-mask" id="drawerMask"></div>
@@ -1048,6 +1118,7 @@
       var navDepth = 0, navView = "home", navBookId = null;
       var themeOpen = false;
       var noticeOpen = false;
+      var authOpen = false;
       var homeScrollY = 0, pendingHomeAction = null;
       /* 返回丢滚动位置修复：关掉浏览器自动滚动恢复（它会在 popstate 后
          把手动恢复的位置覆盖回顶部），改由我们按视图保存、返回时恢复。
@@ -1146,6 +1217,12 @@
       }
       window.addEventListener("popstate", function(e){
         var st = e.state;
+        /* 登录弹窗开着按返回：只关弹窗，不退页面 */
+        if (authOpen){
+          authOpen = false; paintAuth();
+          if (st && st.ziyouNav){ navDepth = st.depth || 0; navView = st.view; navBookId = st.id || null; }
+          return;
+        }
         /* 通知面板开着按返回：只关面板，不退页面 */
         if (noticeOpen){
           noticeOpen = false; paintNotice();
@@ -2060,6 +2137,239 @@
         closeNotice();
       });
       document.addEventListener("keydown", function(e){ if (e.key === "Escape" && noticeOpen) closeNotice(); });
+      /* ---------- 登录/注册：Supabase Auth（原生 fetch，不引 SDK） ----------
+         按钮在铃铛左边。会话存 localStorage，access_token 快过期自动用
+         refresh_token 刷新；刷新失败清会话。publishable key 是公开钥匙。 */
+      var AUTH_URL = "https://wetfwagruuepgbtiwgjl.supabase.co";
+      var AUTH_KEY = "sb_publishable_kxvhfKigEVbQZ01Ztbv08A_P4oKdZxv";
+      var AUTH_LS = "ziyou_auth_v1";
+      var authBtn = document.getElementById("authBtn");
+      var authBtnText = document.getElementById("authBtnText");
+      var authMask = document.getElementById("authMask");
+      var authCard = document.getElementById("authCard");
+      var authMode = "login"; /* login | signup */
+      var authBusy = false;
+      var authRefreshTimer = null;
+      function authSession(){
+        try {
+          var raw = localStorage.getItem(AUTH_LS);
+          if (!raw) return null;
+          var s = JSON.parse(raw);
+          if (!s || !s.access_token || !s.user || !s.user.email) return null;
+          return s;
+        } catch (e) { return null; }
+      }
+      function authSaveSession(data){
+        if (!data || !data.access_token) return false;
+        var s = {
+          access_token: data.access_token,
+          refresh_token: data.refresh_token || "",
+          expires_at: data.expires_at || (Math.floor(Date.now() / 1000) + (data.expires_in || 3600)),
+          user: { id: (data.user && data.user.id) || "", email: (data.user && data.user.email) || "" }
+        };
+        try { localStorage.setItem(AUTH_LS, JSON.stringify(s)); } catch (e) {}
+        authScheduleRefresh();
+        return true;
+      }
+      function authClearSession(){
+        try { localStorage.removeItem(AUTH_LS); } catch (e) {}
+        if (authRefreshTimer) { clearTimeout(authRefreshTimer); authRefreshTimer = null; }
+      }
+      function authScheduleRefresh(){
+        if (authRefreshTimer) { clearTimeout(authRefreshTimer); authRefreshTimer = null; }
+        var s = authSession();
+        if (!s || !s.refresh_token || !s.expires_at) return;
+        var ms = (s.expires_at - Math.floor(Date.now() / 1000) - 120) * 1000;
+        if (ms < 5000) ms = 5000;
+        if (ms > 2147483000) ms = 2147483000;
+        authRefreshTimer = setTimeout(function(){ authRefresh(); }, ms);
+      }
+      function authFetch(path, body, token){
+        var ctrl = ("AbortController" in window) ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 15000) : null;
+        var headers = { "apikey": AUTH_KEY, "Content-Type": "application/json" };
+        if (token) headers["Authorization"] = "Bearer " + token;
+        return fetch(AUTH_URL + path, {
+          method: "POST",
+          headers: headers,
+          body: body ? JSON.stringify(body) : undefined,
+          signal: ctrl ? ctrl.signal : undefined
+        }).then(function(res){
+          if (timer) clearTimeout(timer);
+          return res.text().then(function(text){
+            var data = null;
+            try { data = text ? JSON.parse(text) : null; } catch (e) {}
+            return { ok: res.ok, status: res.status, data: data };
+          });
+        }, function(err){
+          if (timer) clearTimeout(timer);
+          throw err;
+        });
+      }
+      function authRefresh(){
+        var s = authSession();
+        if (!s || !s.refresh_token) return Promise.resolve(false);
+        return authFetch("/auth/v1/token?grant_type=refresh_token", { refresh_token: s.refresh_token })
+          .then(function(r){
+            if (r.ok && r.data && r.data.access_token){
+              if (!r.data.user || !r.data.user.email) r.data.user = s.user;
+              authSaveSession(r.data);
+              paintAuthBtn();
+              return true;
+            }
+            authClearSession(); paintAuthBtn();
+            return false;
+          })
+          .catch(function(){
+            /* 网络暂时不通不清会话，等下次打开再刷；真过期又刷不动时
+               下次刷新失败（服务器明确拒绝）才清 */
+            return false;
+          });
+      }
+      function paintAuthBtn(){
+        var s = authSession();
+        if (s){
+          authBtnText.textContent = s.user.email;
+          authBtn.classList.add("on");
+          authBtn.setAttribute("aria-label", "我的账号：" + s.user.email);
+          authBtn.title = s.user.email;
+        } else {
+          authBtnText.textContent = "登录";
+          authBtn.classList.remove("on");
+          authBtn.setAttribute("aria-label", "登录");
+          authBtn.title = "";
+        }
+      }
+      function authSetMsg(text, ok){
+        var m = document.getElementById("authMsg");
+        m.textContent = text || "";
+        m.hidden = !text;
+        m.classList.toggle("ok", !!ok);
+      }
+      function paintAuth(){
+        authMask.classList.toggle("open", authOpen);
+        authCard.classList.toggle("open", authOpen);
+        authCard.setAttribute("aria-hidden", authOpen ? "false" : "true");
+        authBtn.setAttribute("aria-expanded", authOpen ? "true" : "false");
+        var s = authSession();
+        document.getElementById("authFormWrap").hidden = !!s;
+        document.getElementById("authUserWrap").hidden = !s;
+        if (s) document.getElementById("authUserEmail").textContent = s.user.email;
+        var login = authMode === "login";
+        document.getElementById("authTabLogin").setAttribute("aria-pressed", login ? "true" : "false");
+        document.getElementById("authTabSignup").setAttribute("aria-pressed", login ? "false" : "true");
+        document.getElementById("authTitle").textContent = login ? "登录自由档案" : "注册自由档案";
+        document.getElementById("authSubmit").textContent = authBusy ? "请稍等…" : (login ? "登录" : "注册");
+        document.getElementById("authSubmit").disabled = authBusy;
+        document.getElementById("authPassword").setAttribute("autocomplete", login ? "current-password" : "new-password");
+        var sw = document.getElementById("authSwitchLine");
+        sw.firstChild.textContent = login ? "还没有账号？" : "已经有账号了？";
+        document.getElementById("authSwitch").textContent = login ? "去注册" : "去登录";
+      }
+      function openAuth(){
+        if (authOpen) return;
+        authOpen = true;
+        authSetMsg("");
+        paintAuth();
+        /* 弹窗占一条历史记录：按返回先关弹窗，不退出网站 */
+        try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, auth: 1 }, "", location.pathname + location.search + location.hash); } catch (e) {}
+        if (!authSession()){
+          var em = document.getElementById("authEmail");
+          if (em && window.innerWidth > 700) setTimeout(function(){ em.focus(); }, 240);
+        }
+      }
+      function closeAuth(){
+        if (!authOpen) return;
+        authOpen = false; paintAuth();
+        history.back();
+      }
+      function authErrorText(r, mode){
+        var d = (r && r.data) || {};
+        var code = String(d.error_code || d.code || d.error || "");
+        var msg = String(d.msg || d.message || d.error_description || "");
+        var all = (code + " " + msg).toLowerCase();
+        if (all.indexOf("invalid_credentials") >= 0 || all.indexOf("invalid login credentials") >= 0)
+          return "邮箱或密码不对，再检查一下。没注册过的话先点上面“注册”。";
+        if (all.indexOf("user_already_exists") >= 0 || all.indexOf("already registered") >= 0 || all.indexOf("already been registered") >= 0)
+          return "这个邮箱已经注册过了，直接登录就行。";
+        if (all.indexOf("weak_password") >= 0 || all.indexOf("password should be") >= 0 || all.indexOf("at least 6") >= 0)
+          return "密码太短了，至少要 6 位。";
+        if (all.indexOf("email_not_confirmed") >= 0 || all.indexOf("not confirmed") >= 0)
+          return "这个邮箱还没验证，先去邮箱里点验证链接，再回来登录。";
+        if (all.indexOf("signup_disabled") >= 0 || all.indexOf("signups not allowed") >= 0)
+          return "现在暂时不能注册，过段时间再试。";
+        if (all.indexOf("rate") >= 0 && all.indexOf("limit") >= 0)
+          return "操作太频繁了，等一会儿再试。";
+        if (all.indexOf("invalid") >= 0 && all.indexOf("email") >= 0)
+          return "邮箱格式不对，检查一下有没有写错。";
+        if (all.indexOf("validation") >= 0)
+          return "邮箱或密码格式不对，检查一下再试。";
+        return mode === "signup" ? "注册没成功，再试一次；还不行就检查一下网络。" : "登录没成功，再试一次；还不行就检查一下网络。";
+      }
+      authBtn.addEventListener("click", function(){
+        if (authOpen) closeAuth(); else openAuth();
+      });
+      document.getElementById("authClose").addEventListener("click", closeAuth);
+      authMask.addEventListener("click", closeAuth);
+      document.addEventListener("keydown", function(e){ if (e.key === "Escape" && authOpen) closeAuth(); });
+      document.getElementById("authTabLogin").addEventListener("click", function(){ authMode = "login"; authSetMsg(""); paintAuth(); });
+      document.getElementById("authTabSignup").addEventListener("click", function(){ authMode = "signup"; authSetMsg(""); paintAuth(); });
+      document.getElementById("authSwitch").addEventListener("click", function(){
+        authMode = authMode === "login" ? "signup" : "login";
+        authSetMsg(""); paintAuth();
+      });
+      document.getElementById("authForm").addEventListener("submit", function(e){
+        e.preventDefault();
+        if (authBusy) return;
+        var email = document.getElementById("authEmail").value.trim();
+        var password = document.getElementById("authPassword").value;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ authSetMsg("邮箱格式不对，检查一下有没有写错。"); return; }
+        if (!password){ authSetMsg("密码还没填。"); return; }
+        if (authMode === "signup" && password.length < 6){ authSetMsg("密码太短了，至少要 6 位。"); return; }
+        authBusy = true; authSetMsg(""); paintAuth();
+        var path = authMode === "signup" ? "/auth/v1/signup" : "/auth/v1/token?grant_type=password";
+        authFetch(path, { email: email, password: password }).then(function(r){
+          authBusy = false;
+          if (r.ok && r.data && r.data.access_token){
+            authSaveSession(r.data);
+            paintAuthBtn();
+            document.getElementById("authPassword").value = "";
+            closeAuth();
+            return;
+          }
+          if (r.ok && authMode === "signup" && r.data && r.data.id){
+            /* 开了邮箱验证时注册只回用户、没有会话 */
+            if (r.data.identities && r.data.identities.length === 0){
+              authSetMsg("这个邮箱已经注册过了，直接登录就行。");
+            } else {
+              authMode = "login"; paintAuth();
+              authSetMsg("注册成功，去邮箱里点验证链接，再回来登录。", true);
+            }
+            return;
+          }
+          paintAuth();
+          authSetMsg(authErrorText(r, authMode));
+        }).catch(function(){
+          authBusy = false; paintAuth();
+          authSetMsg("连不上登录服务器，检查一下网络再试。国内不开代理时也可能连不上，可以换个网络试试。");
+        });
+      });
+      document.getElementById("authLogout").addEventListener("click", function(){
+        var s = authSession();
+        authClearSession();
+        paintAuthBtn();
+        closeAuth();
+        if (s && s.access_token) authFetch("/auth/v1/logout", null, s.access_token).catch(function(){});
+      });
+      /* 给以后审核/限额功能留的入口：当前登录用户（没登录返回 null） */
+      window.ziyouAuthUser = function(){ var s = authSession(); return s ? s.user : null; };
+      paintAuthBtn();
+      (function(){
+        var s = authSession();
+        if (!s) return;
+        if (s.expires_at && s.expires_at - Math.floor(Date.now() / 1000) < 120) authRefresh();
+        else authScheduleRefresh();
+      })();
       function renderNoticeManage(){
         var box = document.getElementById("noticeManageList");
         if (!box) return;
@@ -2804,7 +3114,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261228j" defer></script>
+<script src="upload.js?v=20261229a" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
