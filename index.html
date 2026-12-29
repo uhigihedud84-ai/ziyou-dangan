@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230e" />
+    <link rel="stylesheet" href="upload.css?v=20261230f" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -204,11 +204,11 @@
       .profile-badge{display:block;width:fit-content;margin:0 auto 16px;background:var(--badge-bg);color:var(--badge-ink);border-radius:999px;padding:3px 14px;font-size:12.5px;font-weight:700}
       .profile-badge.badge-basic{background:#e8edf2;color:#5b6b7a}
       .profile-badge.badge-premium{background:linear-gradient(180deg,#ffd95e,#f5b921);color:#4a3200;box-shadow:inset 0 1px 0 rgba(255,255,255,.65)}
-      .profile-badge.badge-manager{background:#0e7c66;color:#fff}
+      .profile-badge.badge-manager{background:linear-gradient(120deg,#1d4ed8,#06b6d4);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 2px 8px rgba(6,182,212,.35)}
       .profile-badge.badge-founder{background:linear-gradient(120deg,#5b21b6,#9d174d);color:#ffe9a8}
       .admin-role{border-radius:999px;padding:2px 8px;background:#e8edf2;color:#5b6b7a}
       .admin-role.role-premium{background:linear-gradient(180deg,#ffd95e,#f5b921);color:#4a3200}
-      .admin-role.role-manager{background:#0e7c66;color:#fff}
+      .admin-role.role-manager{background:linear-gradient(120deg,#1d4ed8,#06b6d4);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
       .admin-role.role-founder{background:linear-gradient(120deg,#5b21b6,#9d174d);color:#ffe9a8}
       .pubup-tabs{display:flex;border-bottom:2px solid var(--line);margin:0 0 16px}
       .pubup-tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);font-size:16px;padding:10px 0;cursor:pointer;font-family:inherit}
@@ -225,8 +225,9 @@
       .profile-stat + .profile-stat{border-left:1px solid var(--line)}
       .profile-stat .num{font-size:20px;font-weight:700}
       .profile-stat .lab{color:var(--muted);font-size:12.5px;margin-top:2px}
-      .profile-edit{width:100%;background:none;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:11px 0;font-size:14.5px;cursor:pointer;margin:0 0 10px}
+      .profile-edit{position:relative;width:100%;background:none;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:11px 0;font-size:14.5px;cursor:pointer;margin:0 0 10px}
       .profile-edit:hover{background:var(--chip-bg)}
+      .btn-badge{position:absolute;right:14px;top:50%;transform:translateY(-50%);min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:#e11d48;color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center}
       .auth-field input[readonly]{color:var(--muted);background:var(--chip-bg)}
       .auth-field-note{color:var(--muted);font-size:12.5px;margin:5px 0 0}
       .profile-back{width:100%;background:none;color:var(--muted);border:0;padding:10px 0 2px;font-size:14px;cursor:pointer}
@@ -537,8 +538,8 @@
           <div class="profile-stat"><div class="num">正常</div><div class="lab">账号状态</div></div>
         </div>
         <button type="button" class="profile-edit" id="authEditBtn">✎ 编辑个人资料</button>
-        <button type="button" class="profile-edit" id="authAdminBtn" hidden>管理用户</button>
-        <button type="button" class="profile-edit" id="authReviewBtn" hidden>待审核</button>
+        <button type="button" class="profile-edit" id="authAdminBtn" hidden>管理用户<span class="btn-badge" id="authAdminBadge" hidden></span></button>
+        <button type="button" class="profile-edit" id="authReviewBtn" hidden>待审核<span class="btn-badge" id="authReviewBadge" hidden></span></button>
         <button type="button" class="profile-edit" id="authNoticeBtn" hidden>发通知</button>
         <button type="button" class="auth-logout" id="authLogout">退出登录</button>
       </div>
@@ -2728,6 +2729,42 @@
         m.hidden = !text;
         m.classList.toggle("ok", !!ok);
       }
+
+      /* 资料卡角标：管理用户=自上次打开以来新增用户数，待审核=当前待审本数 */
+      var adminBadgeBusy = false, adminBadgeAt = 0;
+      function setBtnBadge(id, n){
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.hidden = !(n > 0);
+        el.textContent = n > 99 ? "99+" : String(n);
+      }
+      function adminSeenKey(s){ return "ziyou_admin_seen_users_v1_" + (s && s.user ? s.user.id : ""); }
+      function refreshAdminBadges(force){
+        var s = authSession();
+        if (!s || !authCanReview(s)){ setBtnBadge("authAdminBadge", 0); setBtnBadge("authReviewBadge", 0); return; }
+        var now = Date.now();
+        if (adminBadgeBusy || (!force && now - adminBadgeAt < 30000)) return;
+        adminBadgeBusy = true; adminBadgeAt = now;
+        var usersP = authFetch("/rest/v1/profiles?select=user_id", null, s.access_token, "GET")
+          .then(function(r){
+            if (!r.ok || !Array.isArray(r.data)) return;
+            var total = r.data.length, key = adminSeenKey(s), seen = null;
+            try { seen = localStorage.getItem(key); } catch (e) {}
+            if (seen === null || seen === "" || isNaN(parseInt(seen, 10))){
+              try { localStorage.setItem(key, String(total)); } catch (e) {}
+              setBtnBadge("authAdminBadge", 0);
+            } else {
+              var base = parseInt(seen, 10);
+              if (total < base){ try { localStorage.setItem(key, String(total)); } catch (e) {} base = total; }
+              setBtnBadge("authAdminBadge", Math.max(0, total - base));
+            }
+          }).catch(function(){});
+        var reviewP = authFetch("/rest/v1/pending_books?select=id&status=eq.pending", null, s.access_token, "GET")
+          .then(function(r){
+            if (r.ok && Array.isArray(r.data)) setBtnBadge("authReviewBadge", r.data.length);
+          }).catch(function(){});
+        Promise.all([usersP, reviewP]).then(function(){ adminBadgeBusy = false; });
+      }
       function paintAuth(){
         authMask.classList.toggle("open", authOpen);
         authCard.classList.toggle("open", authOpen);
@@ -2753,6 +2790,7 @@
           document.getElementById("authAdminBtn").hidden = !authCanManageUsers(s);
           document.getElementById("authReviewBtn").hidden = !authCanReview(s);
           document.getElementById("authNoticeBtn").hidden = !authCanReview(s);
+          if (!authEditing && !authManaging && !authReviewing && !authNoticing) refreshAdminBadges(false);
           var mu2 = document.getElementById("menuUpload");
           if (mu2) mu2.hidden = !authCanReview(s);
           document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + (roleNow === "admin" ? "不限" : (roleNow === "premium" || roleNow === "manager") ? DL_LIMIT_PREMIUM : DL_LIMIT_USER);
@@ -3087,7 +3125,11 @@
         authFetch("/rest/v1/profiles?select=user_id,email,nickname,role,created_at&order=created_at.desc",
           null, s.access_token, "GET")
           .then(function(r){
-            if (r.ok && Array.isArray(r.data)) authAdminRender(r.data);
+            if (r.ok && Array.isArray(r.data)){
+              try { localStorage.setItem(adminSeenKey(s), String(r.data.length)); } catch (e) {}
+              setBtnBadge("authAdminBadge", 0);
+              authAdminRender(r.data);
+            }
             else {
               authAdminRows = [];
               document.getElementById("authAdminList").textContent = "";
@@ -3413,6 +3455,7 @@
         authFetch("/rest/v1/pending_books?select=id,title,author,descr,format,file_path,file_name,size_bytes,email,created_at&status=eq.pending&order=created_at.asc",
           null, s.access_token, "GET").then(function(r){
           if (!r.ok || !Array.isArray(r.data)){ authReviewMsgShow("读不到待审核，可能是还没建表，或网络不好。"); return; }
+          setBtnBadge("authReviewBadge", r.data.length);
           if (!r.data.length){ authReviewMsgShow("暂时没有待审核的书。", true); return; }
           authReviewMsgShow("");
           r.data.forEach(function(row){
@@ -3442,6 +3485,7 @@
                     }).catch(function(){});
                   }
                   div.remove();
+                  setBtnBadge("authReviewBadge", list.children.length);
                   if (!list.children.length) authReviewMsgShow("暂时没有待审核的书。", true);
                   if (status === "approved") loadApprovedBooks();
                 }).catch(function(){ ok.disabled = false; no.disabled = false; authReviewMsgShow("操作没成功，检查一下网络再试。"); });
@@ -4343,7 +4387,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230e" defer></script>
+<script src="upload.js?v=20261230f" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
