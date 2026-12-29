@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229b" />
+    <link rel="stylesheet" href="upload.css?v=20261229c" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -198,6 +198,14 @@
       .auth-field input[readonly]{color:var(--muted);background:var(--chip-bg)}
       .auth-field-note{color:var(--muted);font-size:12.5px;margin:5px 0 0}
       .profile-back{width:100%;background:none;color:var(--muted);border:0;padding:10px 0 2px;font-size:14px;cursor:pointer}
+      .auth-avatar img,.profile-avatar img,.edit-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+      button.profile-avatar{cursor:pointer;font-family:inherit;padding:0}
+      .edit-avatar-wrap{text-align:center;margin:2px 0 16px}
+      .edit-avatar{width:96px;height:96px;border-radius:50%;margin:0 auto 10px;background:linear-gradient(135deg,var(--teal),var(--btn));color:#fff;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:700;line-height:1;overflow:hidden;border:3px solid var(--line);box-sizing:border-box}
+      .avatar-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+      .avatar-btn{background:none;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 18px;font-size:14px;cursor:pointer;font-family:inherit}
+      .avatar-btn:hover{background:var(--chip-bg)}
+      .avatar-btn.remove{color:var(--err)}
       @media (prefers-reduced-motion: reduce){ .auth-mask,.auth-card{transition:none} }
 
       /* 标语 + 横幅 */
@@ -466,7 +474,7 @@
       </div>
       <div id="authUserWrap" hidden>
         <div class="profile-banner"></div>
-        <div class="profile-avatar" id="profileAvatar"></div>
+        <button type="button" class="profile-avatar" id="profileAvatar" aria-label="更换头像" title="点这里换头像"></button>
         <p class="profile-name" id="profileName"></p>
         <span class="profile-badge">基本账户</span>
         <div class="profile-stats">
@@ -480,6 +488,15 @@
         <h3>编辑个人资料</h3>
         <p class="auth-sub">改完点保存更改</p>
         <form id="authEditForm" novalidate>
+          <div class="edit-avatar-wrap">
+            <div class="edit-avatar" id="editAvatar"></div>
+            <div class="avatar-actions">
+              <button type="button" class="avatar-btn" id="authAvatarPick">更换头像</button>
+              <button type="button" class="avatar-btn remove" id="authAvatarRemove" hidden>移除头像</button>
+            </div>
+            <input type="file" id="authAvatarFile" accept="image/*" hidden />
+            <p class="auth-field-note">选一张自己的照片当头像，点保存更改后生效</p>
+          </div>
           <div class="auth-field">
             <label for="authEditEmail">电子邮件</label>
             <input type="email" id="authEditEmail" readonly />
@@ -2190,6 +2207,7 @@
       var authCard = document.getElementById("authCard");
       var authMode = "login"; /* login | signup */
       var authEditing = false;
+      var authAvatarPending = undefined; /* undefined=没改头像，null=移除，字符串=新头像data URI */
       var authBusy = false;
       var authRefreshTimer = null;
       function authSession(){
@@ -2279,6 +2297,22 @@
         var name = authNickname(s);
         return name ? name.charAt(0).toUpperCase() : "我";
       }
+      function authAvatarData(s){
+        var d = s && s.user && s.user.user_metadata && s.user.user_metadata.avatar_data;
+        return (typeof d === "string" && d.indexOf("data:image/") === 0) ? d : "";
+      }
+      function paintAvatarEl(el, s, data){
+        if (!el) return;
+        if (data === undefined) data = authAvatarData(s);
+        el.textContent = "";
+        if (data){
+          var img = document.createElement("img");
+          img.src = data; img.alt = "";
+          el.appendChild(img);
+        } else {
+          el.textContent = authAvatarLetter(s);
+        }
+      }
       /* 下载限额（前端计数）：未登录每天5本，登录每天20本；
          同一本书同一天重复点只算1本。清缓存/直达链接能绕过，是软限额。 */
       var DL_QUOTA_KEY = "ziyou_dl_quota_v1";
@@ -2350,7 +2384,7 @@
         var icon = authBtn.querySelector("svg");
         if (s){
           /* 登录后只显示圆头像，不再显示长邮箱，免得挤变形顶栏标题 */
-          avatar.textContent = authAvatarLetter(s);
+          paintAvatarEl(avatar, s);
           avatar.hidden = false;
           if (icon) icon.style.display = "none";
           authBtnText.hidden = true;
@@ -2383,13 +2417,14 @@
         document.getElementById("authUserWrap").hidden = !s || authEditing;
         document.getElementById("authEditWrap").hidden = !s || !authEditing;
         if (s){
-          document.getElementById("profileAvatar").textContent = authAvatarLetter(s);
+          paintAvatarEl(document.getElementById("profileAvatar"), s);
+          var effAvatar = authAvatarPending !== undefined ? (authAvatarPending || "") : authAvatarData(s);
+          paintAvatarEl(document.getElementById("editAvatar"), s, effAvatar);
+          document.getElementById("authAvatarRemove").hidden = !effAvatar;
           document.getElementById("profileName").textContent = authNickname(s);
           document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + DL_LIMIT_USER;
           document.getElementById("authEditEmail").value = s.user.email;
-          var nickInput = document.getElementById("authEditNickname");
-          if (document.activeElement !== nickInput)
-            nickInput.value = (s.user.user_metadata && s.user.user_metadata.nickname) || "";
+          /* 昵称输入框只在进编辑页时填，免得选头像等重绘把刚打的字刷掉 */
         }
         var login = authMode === "login";
         document.getElementById("authTabLogin").setAttribute("aria-pressed", login ? "true" : "false");
@@ -2406,6 +2441,7 @@
         if (authOpen) return;
         authOpen = true;
         authEditing = false;
+        authAvatarPending = undefined;
         authSetMsg("");
         paintAuth();
         /* 弹窗占一条历史记录：按返回先关弹窗，不退出网站 */
@@ -2491,13 +2527,77 @@
           authSetMsg("连不上登录服务器，检查一下网络再试。国内不开代理时也可能连不上，可以换个网络试试。");
         });
       });
-      document.getElementById("authEditBtn").addEventListener("click", function(){
+      function authStartEdit(){
         authEditing = true;
+        authAvatarPending = undefined;
+        var s0 = authSession();
+        document.getElementById("authEditNickname").value = (s0 && s0.user.user_metadata && s0.user.user_metadata.nickname) || "";
         var m = document.getElementById("authEditMsg"); m.hidden = true; m.textContent = "";
+        var fi = document.getElementById("authAvatarFile"); if (fi) fi.value = "";
         paintAuth();
-      });
+      }
+      document.getElementById("authEditBtn").addEventListener("click", authStartEdit);
+      document.getElementById("profileAvatar").addEventListener("click", authStartEdit);
       document.getElementById("authEditBack").addEventListener("click", function(){
-        authEditing = false; paintAuth();
+        authEditing = false; authAvatarPending = undefined; paintAuth();
+      });
+      function authEditMsgShow(t, ok){
+        var m = document.getElementById("authEditMsg");
+        m.textContent = t || ""; m.hidden = !t; m.classList.toggle("ok", !!ok);
+      }
+      document.getElementById("authAvatarPick").addEventListener("click", function(){
+        document.getElementById("authAvatarFile").click();
+      });
+      document.getElementById("authAvatarRemove").addEventListener("click", function(){
+        authAvatarPending = null;
+        paintAuth();
+        authEditMsgShow("已选移除头像，点保存更改后恢复字母头像。", true);
+      });
+      document.getElementById("authAvatarFile").addEventListener("change", function(e){
+        var file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        if (!file.type || file.type.indexOf("image/") !== 0){
+          authEditMsgShow("这不是图片文件，选一张照片吧。"); return;
+        }
+        if (file.size > 20 * 1024 * 1024){
+          authEditMsgShow("这张照片太大了，换一张小一点的试试。"); return;
+        }
+        authEditMsgShow("正在处理照片…", true);
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function(){
+          URL.revokeObjectURL(url);
+          try {
+            var side = Math.min(img.naturalWidth, img.naturalHeight);
+            if (!side) throw new Error("empty");
+            var sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2;
+            var tries = [[192, 0.72], [192, 0.6], [160, 0.6], [128, 0.55], [96, 0.5]];
+            var out = "";
+            for (var i = 0; i < tries.length; i++){
+              var c = document.createElement("canvas");
+              c.width = tries[i][0]; c.height = tries[i][0];
+              var ctx = c.getContext("2d");
+              ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+              ctx.drawImage(img, sx, sy, side, side, 0, 0, c.width, c.height);
+              out = c.toDataURL("image/jpeg", tries[i][1]);
+              if (out.length <= 40000) break;
+            }
+            if (!out || out.length > 55000){
+              authEditMsgShow("这张照片压不小，换一张简单一点的试试。"); return;
+            }
+            authAvatarPending = out;
+            paintAuth();
+            authEditMsgShow("头像选好了，点保存更改就生效。", true);
+          } catch (err) {
+            authEditMsgShow("这张图片处理不了，换一张试试（JPG、PNG 都行）。");
+          }
+        };
+        img.onerror = function(){
+          URL.revokeObjectURL(url);
+          authEditMsgShow("这张图片打不开，换一张试试（JPG、PNG 都行）。");
+        };
+        img.src = url;
       });
       document.getElementById("authEditForm").addEventListener("submit", function(e){
         e.preventDefault();
@@ -2510,24 +2610,32 @@
         authBusy = true;
         var saveBtn = document.getElementById("authEditSave");
         saveBtn.disabled = true; saveBtn.textContent = "保存中…"; editMsg("");
-        authFetch("/auth/v1/user", { data: { nickname: nick } }, s.access_token, "PUT").then(function(r){
+        var payload = { nickname: nick };
+        if (authAvatarPending !== undefined) payload.avatar_data = authAvatarPending;
+        authFetch("/auth/v1/user", { data: payload }, s.access_token, "PUT").then(function(r){
           authBusy = false; saveBtn.disabled = false; saveBtn.textContent = "保存更改";
           if (r.ok && r.data){
             var cur = authSession();
             if (cur){
-              cur.user.user_metadata = r.data.user_metadata || { nickname: nick };
+              if (r.data.user_metadata) cur.user.user_metadata = r.data.user_metadata;
+              else {
+                cur.user.user_metadata = cur.user.user_metadata || {};
+                cur.user.user_metadata.nickname = nick;
+                if (authAvatarPending !== undefined) cur.user.user_metadata.avatar_data = authAvatarPending;
+              }
               if (r.data.email) cur.user.email = r.data.email;
               try { localStorage.setItem(AUTH_LS, JSON.stringify(cur)); } catch (err) {}
             }
+            authAvatarPending = undefined;
             paintAuthBtn();
             authEditing = false; paintAuth();
             return;
           }
-          if (r.status === 401){ editMsg("登录过期了，退出后重新登录再改。"); return; }
-          editMsg("保存没成功，再试一次；还不行就检查一下网络。");
+          if (r.status === 401){ editMsg("登录过期了，退出后重新登录再改。你填的昵称和选的头像都还在。"); return; }
+          editMsg("保存没成功，你填的昵称和选的头像都还在，检查一下网络再点一次保存。");
         }).catch(function(){
           authBusy = false; saveBtn.disabled = false; saveBtn.textContent = "保存更改";
-          editMsg("连不上服务器，检查一下网络再试。");
+          editMsg("连不上服务器，你填的昵称和选的头像都还在，检查一下网络再点一次保存。");
         });
       });
       document.getElementById("authLogout").addEventListener("click", function(){
@@ -3290,7 +3398,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229b" defer></script>
+<script src="upload.js?v=20261229c" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
