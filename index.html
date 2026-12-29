@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230c" />
+    <link rel="stylesheet" href="upload.css?v=20261230d" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -539,11 +539,12 @@
         <button type="button" class="profile-edit" id="authEditBtn">✎ 编辑个人资料</button>
         <button type="button" class="profile-edit" id="authAdminBtn" hidden>管理用户</button>
         <button type="button" class="profile-edit" id="authReviewBtn" hidden>待审核</button>
+        <button type="button" class="profile-edit" id="authNoticeBtn" hidden>发通知</button>
         <button type="button" class="auth-logout" id="authLogout">退出登录</button>
       </div>
       <div id="authAdminWrap" hidden>
         <h3>管理用户</h3>
-        <p class="auth-sub">高级账户每天可下载 50 本，基本账户 20 本；管理者能审书，不能改别人身份</p>
+        <p class="auth-sub">高级账户每天可下载 50 本，基本账户 20 本；管理者能升降高级、审书、发通知，只有始建者能升降管理者</p>
         <input type="search" class="admin-search" id="authAdminSearch" placeholder="搜索邮箱或昵称" autocomplete="off" />
         <p class="admin-count" id="authAdminCount"></p>
         <p class="auth-msg" id="authAdminMsg" hidden></p>
@@ -557,6 +558,22 @@
         <p class="auth-msg" id="authReviewMsg" hidden></p>
         <div id="authReviewList"></div>
         <button type="button" class="profile-back" id="authReviewBack">‹ 返回</button>
+      </div>
+      <div id="authNoticeWrap" hidden>
+        <h3>发通知</h3>
+        <p class="auth-sub">发出去会出现在顶栏铃铛里，大家都能看到</p>
+        <div class="auth-field">
+          <label for="sbNoticeTitle">通知标题</label>
+          <input type="text" id="sbNoticeTitle" maxlength="80" placeholder="例如：新增一批公版书" />
+        </div>
+        <div class="auth-field">
+          <label for="sbNoticeBody">正文（可不填）</label>
+          <textarea id="sbNoticeBody" rows="3" maxlength="500" placeholder="想多说两句就写这里" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:11px 12px;font-size:15px;font-family:inherit"></textarea>
+        </div>
+        <p class="auth-msg" id="sbNoticeMsg" hidden></p>
+        <button type="button" class="auth-submit" id="sbNoticeSend">发布通知</button>
+        <div id="sbNoticeList" style="margin-top:14px"></div>
+        <button type="button" class="profile-back" id="authNoticeBack">‹ 返回</button>
       </div>
       <div id="authEditWrap" hidden>
         <h3>编辑个人资料</h3>
@@ -2341,10 +2358,28 @@
         NOTICES.forEach(function(n){ if (n.id > m) m = n.id; });
         return m;
       }
+      /* 管理者/始建者不用令牌发的通知存 Supabase notices 表，和仓库通知合并展示 */
+      var SB_NOTICES = [];
+      function sbNoticeMaxId(){
+        var m = 0;
+        SB_NOTICES.forEach(function(n){ if (n.sbId > m) m = n.sbId; });
+        return m;
+      }
+      function allNotices(){
+        function ts(n){
+          if (n.ts) return n.ts;
+          var m = String(n.date || "").match(/(\d+)年(\d+)月(\d+)日/);
+          return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0;
+        }
+        return SB_NOTICES.concat(NOTICES).sort(function(a, b){ return ts(b) - ts(a); });
+      }
       function paintNoticeDot(){
-        var read = 0;
-        try { read = parseInt(localStorage.getItem("ziyou_notices_read_v1") || "0", 10) || 0; } catch (e) {}
-        noticeDot.hidden = !(noticeMaxId() > read);
+        var read = 0, readSb = 0;
+        try {
+          read = parseInt(localStorage.getItem("ziyou_notices_read_v1") || "0", 10) || 0;
+          readSb = parseInt(localStorage.getItem("ziyou_notices_read_sb_v1") || "0", 10) || 0;
+        } catch (e) {}
+        noticeDot.hidden = !(noticeMaxId() > read || sbNoticeMaxId() > readSb);
       }
       function paintNotice(){
         noticePanel.classList.toggle("open", noticeOpen);
@@ -2354,14 +2389,14 @@
       function renderNotices(){
         var list = document.getElementById("noticeList");
         list.textContent = "";
-        if (!NOTICES.length){
+        if (!allNotices().length){
           var empty = document.createElement("div");
           empty.className = "notice-empty";
           empty.textContent = "暂时没有通知";
           list.appendChild(empty);
           return;
         }
-        NOTICES.forEach(function(n){
+        allNotices().forEach(function(n){
           var item = document.createElement("div");
           item.className = "notice-item";
           var ico = document.createElement("span");
@@ -2390,7 +2425,10 @@
       function openNotice(){
         if (noticeOpen) return;
         noticeOpen = true; paintNotice();
-        try { localStorage.setItem("ziyou_notices_read_v1", String(noticeMaxId())); } catch (e) {}
+        try {
+          localStorage.setItem("ziyou_notices_read_v1", String(noticeMaxId()));
+          localStorage.setItem("ziyou_notices_read_sb_v1", String(sbNoticeMaxId()));
+        } catch (e) {}
         paintNoticeDot();
         /* 面板占一条历史记录：按返回先关面板，不退出网站 */
         try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, notice: 1 }, "", location.pathname + location.search + location.hash); } catch (e) {}
@@ -2423,6 +2461,7 @@
       var authEditing = false;
       var authManaging = false;
       var authReviewing = false;
+      var authNoticing = false;
       var ADMIN_EMAIL = "uhigihedud84@gmail.com";
       var authProfileRole = "basic";
       var authProfileFor = "";
@@ -2536,6 +2575,7 @@
         var r = authRole(s);
         return r === "admin" || r === "manager";
       }
+      function authCanManageUsers(s){ return authCanReview(s); }
       function authRoleLabel(role, email){
         if (role === "admin" || String(email || "").toLowerCase() === ADMIN_EMAIL) return "始建者";
         return role === "manager" ? "管理者" : role === "premium" ? "高级账户" : "基本账户";
@@ -2694,10 +2734,11 @@
         authBtn.setAttribute("aria-expanded", authOpen ? "true" : "false");
         var s = authSession();
         document.getElementById("authFormWrap").hidden = !!s;
-        document.getElementById("authUserWrap").hidden = !s || authEditing || authManaging || authReviewing;
+        document.getElementById("authUserWrap").hidden = !s || authEditing || authManaging || authReviewing || authNoticing;
         document.getElementById("authEditWrap").hidden = !s || !authEditing;
-        document.getElementById("authAdminWrap").hidden = !s || !authManaging || !authIsAdmin(s);
+        document.getElementById("authAdminWrap").hidden = !s || !authManaging || !authCanManageUsers(s);
         document.getElementById("authReviewWrap").hidden = !s || !authReviewing || !authCanReview(s);
+        document.getElementById("authNoticeWrap").hidden = !s || !authNoticing || !authCanReview(s);
         if (s){
           paintAvatarEl(document.getElementById("profileAvatar"), s);
           var effAvatar = authAvatarPending !== undefined ? (authAvatarPending || "") : authAvatarData(s);
@@ -2708,8 +2749,9 @@
           var badgeEl = document.getElementById("profileBadge");
           badgeEl.textContent = authRoleLabel(roleNow, s.user.email);
           badgeEl.className = "profile-badge badge-" + authRoleClass(roleNow, s.user.email);
-          document.getElementById("authAdminBtn").hidden = !authIsAdmin(s);
+          document.getElementById("authAdminBtn").hidden = !authCanManageUsers(s);
           document.getElementById("authReviewBtn").hidden = !authCanReview(s);
+          document.getElementById("authNoticeBtn").hidden = !authCanReview(s);
           document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + (roleNow === "admin" ? "不限" : (roleNow === "premium" || roleNow === "manager") ? DL_LIMIT_PREMIUM : DL_LIMIT_USER);
           document.getElementById("authEditEmail").value = s.user.email;
           /* 昵称输入框只在进编辑页时填，免得选头像等重绘把刚打的字刷掉 */
@@ -2731,6 +2773,7 @@
         authEditing = false;
         authManaging = false;
         authReviewing = false;
+        authNoticing = false;
         authAvatarPending = undefined;
         authSetMsg("");
         paintAuth();
@@ -2996,13 +3039,14 @@
           roleEl.textContent = authRoleLabel(row.role, row.email);
           div.appendChild(main); div.appendChild(whenEl); div.appendChild(roleEl);
           var isFounderRow = String(row.email || "").toLowerCase() === ADMIN_EMAIL || row.role === "admin";
-          if (!isFounderRow){
+          var viewerIsFounder = authIsAdmin();
+          if (!isFounderRow && (viewerIsFounder || row.role !== "manager")){
             var acts = [];
             if (row.role === "manager"){
               acts.push({ label: "取消管理者", next: "basic" });
             } else {
               acts.push({ label: row.role === "premium" ? "降回基本" : "升级高级", next: row.role === "premium" ? "basic" : "premium" });
-              acts.push({ label: "升级为管理者", next: "manager" });
+              if (viewerIsFounder) acts.push({ label: "升级为管理者", next: "manager" });
             }
             acts.forEach(function(act){
               var btn = document.createElement("button");
@@ -3035,7 +3079,7 @@
       }
       function authAdminLoad(){
         var s = authSession();
-        if (!s || !authIsAdmin(s)) return;
+        if (!s || !authCanManageUsers(s)) return;
         authAdminMsgShow("正在加载用户列表…", true);
         authFetch("/rest/v1/profiles?select=user_id,email,nickname,role,created_at&order=created_at.desc",
           null, s.access_token, "GET")
@@ -3065,15 +3109,15 @@
         authAdminPaint();
       });
       document.getElementById("authAdminBtn").addEventListener("click", function(){
-        if (!authIsAdmin()) return;
-        authManaging = true; authEditing = false; document.getElementById("authAdminSearch").value = ""; authAdminShow = 5; paintAuth(); authAdminLoad();
+        if (!authCanManageUsers()) return;
+        authManaging = true; authEditing = false; authReviewing = false; authNoticing = false; document.getElementById("authAdminSearch").value = ""; authAdminShow = 5; paintAuth(); authAdminLoad();
       });
       document.getElementById("authAdminBack").addEventListener("click", function(){
         authManaging = false; paintAuth();
       });
       document.getElementById("authLogout").addEventListener("click", function(){
         var s = authSession();
-        authProfileRole = "basic"; authProfileFor = ""; authManaging = false; authReviewing = false;
+        authProfileRole = "basic"; authProfileFor = ""; authManaging = false; authReviewing = false; authNoticing = false;
         authClearSession();
         paintAuthBtn();
         closeAuth();
@@ -3396,7 +3440,7 @@
       }
       document.getElementById("authReviewBtn").addEventListener("click", function(){
         if (!authCanReview()) return;
-        authReviewing = true; authManaging = false; authEditing = false; paintAuth(); authReviewLoad();
+        authReviewing = true; authManaging = false; authEditing = false; authNoticing = false; paintAuth(); authReviewLoad();
       });
       document.getElementById("authReviewBack").addEventListener("click", function(){
         authReviewing = false; paintAuth();
@@ -3430,18 +3474,115 @@
       }
       loadApprovedBooks();
       window.__pubUpPaint();
+      /* Supabase 通知：管理者/始建者不用令牌发，铃铛合并展示。表没建时静默跳过。 */
+      function sbNoticeMsgShow(text, ok){
+        var m = document.getElementById("sbNoticeMsg");
+        m.textContent = text || ""; m.hidden = !text;
+        m.classList.toggle("ok", !!ok);
+      }
+      function loadSbNotices(){
+        return fetch(AUTH_URL + "/rest/v1/notices?select=id,title,body,created_at&order=created_at.desc&limit=50", {
+          headers: { "apikey": AUTH_KEY }
+        }).then(function(res){ return res.ok ? res.json() : null; }).then(function(rows){
+          if (!Array.isArray(rows)) return;
+          SB_NOTICES = rows.map(function(r){
+            var d = new Date(r.created_at);
+            return {
+              id: "sb-" + r.id, sbId: r.id, title: r.title || "", body: r.body || "",
+              ts: isNaN(d.getTime()) ? 0 : d.getTime(),
+              date: isNaN(d.getTime()) ? "" : d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日"
+            };
+          });
+          renderNotices(); renderNoticeManage(); paintNoticeDot(); renderSbNoticeList();
+        }).catch(function(){});
+      }
+      function renderSbNoticeList(){
+        var box = document.getElementById("sbNoticeList");
+        if (!box) return;
+        box.textContent = "";
+        if (!SB_NOTICES.length) return;
+        var h = document.createElement("p");
+        h.className = "auth-sub"; h.style.textAlign = "left"; h.textContent = "已发的通知（管理者/始建者发的）";
+        box.appendChild(h);
+        SB_NOTICES.forEach(function(n){
+          var row = document.createElement("div"); row.className = "review-row";
+          var t = document.createElement("div"); t.className = "rt"; t.textContent = n.title;
+          var meta = document.createElement("div"); meta.className = "rm"; meta.textContent = n.date;
+          var acts = document.createElement("div"); acts.className = "review-acts";
+          var del = document.createElement("button"); del.type = "button"; del.className = "no"; del.textContent = "删除";
+          del.addEventListener("click", function(){ deleteSbNotice(n, del, null); });
+          acts.appendChild(del);
+          row.appendChild(t); row.appendChild(meta); row.appendChild(acts);
+          box.appendChild(row);
+        });
+      }
+      function deleteSbNotice(n, btn, statusEl){
+        var s = authSession();
+        if (!s || !authCanReview(s)){
+          if (statusEl) statusEl.textContent = "先用始建者或管理者账号登录再删除。";
+          else sbNoticeMsgShow("先用始建者或管理者账号登录再删除。");
+          return;
+        }
+        if (!window.confirm("删掉这条通知？\n\n" + n.title)) return;
+        btn.disabled = true; btn.textContent = "删除中…";
+        authFetch("/rest/v1/notices?id=eq." + n.sbId, null, s.access_token, "DELETE", { "Prefer": "return=minimal" })
+          .then(function(r){
+            if (!r.ok) throw new Error(r.status);
+            SB_NOTICES = SB_NOTICES.filter(function(x){ return x.sbId !== n.sbId; });
+            renderNotices(); renderNoticeManage(); paintNoticeDot(); renderSbNoticeList();
+            if (statusEl) statusEl.textContent = "删好了，铃铛里也没有了。";
+            else sbNoticeMsgShow("删好了。", true);
+          }).catch(function(){
+            btn.disabled = false; btn.textContent = "删除";
+            if (statusEl) statusEl.textContent = "删除没成功，检查一下网络再试。";
+            else sbNoticeMsgShow("删除没成功，检查一下网络再试。");
+          });
+      }
+      document.getElementById("authNoticeBtn").addEventListener("click", function(){
+        if (!authCanReview()) return;
+        authNoticing = true; authManaging = false; authReviewing = false; authEditing = false;
+        sbNoticeMsgShow("");
+        paintAuth(); loadSbNotices();
+      });
+      document.getElementById("authNoticeBack").addEventListener("click", function(){
+        authNoticing = false; paintAuth();
+      });
+      document.getElementById("sbNoticeSend").addEventListener("click", function(){
+        var s = authSession();
+        if (!s || !authCanReview(s)){ sbNoticeMsgShow("只有始建者和管理者能发通知。"); return; }
+        var titleEl = document.getElementById("sbNoticeTitle");
+        var bodyEl = document.getElementById("sbNoticeBody");
+        var title = (titleEl.value || "").trim();
+        if (!title){ sbNoticeMsgShow("先填通知标题。"); titleEl.focus(); return; }
+        var btn = document.getElementById("sbNoticeSend");
+        btn.disabled = true; btn.textContent = "正在发布…";
+        authFetch("/rest/v1/notices", {
+          title: title, body: (bodyEl.value || "").trim(), author_email: s.user.email
+        }, s.access_token, "POST", { "Prefer": "return=minimal" }).then(function(r){
+          if (!r.ok) throw new Error(r.status);
+          titleEl.value = ""; bodyEl.value = "";
+          sbNoticeMsgShow("发布成功，点顶栏铃铛就能看到，大家刷新后也能看到。", true);
+          return loadSbNotices();
+        }).then(function(){
+          try { localStorage.setItem("ziyou_notices_read_sb_v1", String(sbNoticeMaxId())); } catch (e) {}
+          paintNoticeDot();
+        }).catch(function(){
+          sbNoticeMsgShow("发布没成功。可能是还没在 Supabase 跑管理者 SQL（里面有通知表），跑完再试。");
+        }).then(function(){ btn.disabled = false; btn.textContent = "发布通知"; });
+      });
+      loadSbNotices();
       function renderNoticeManage(){
         var box = document.getElementById("noticeManageList");
         if (!box) return;
         box.textContent = "";
-        if (!NOTICES.length){
+        if (!allNotices().length){
           var empty = document.createElement("p");
           empty.className = "up-sub";
           empty.textContent = "暂时没有通知。";
           box.appendChild(empty);
           return;
         }
-        NOTICES.forEach(function(n){
+        allNotices().forEach(function(n){
           var row = document.createElement("div");
           row.className = "notice-manage-row";
           var main = document.createElement("div");
@@ -3637,6 +3778,7 @@
       }
       function deleteNotice(n, btn){
         var status = document.getElementById("noticePubStatus");
+        if (n.sbId){ deleteSbNotice(n, btn, status); return; }
         var token = noticeToken() || (document.getElementById("upToken") || {}).value || "";
         token = String(token).trim();
         if (!token){ status.textContent = "还没填令牌，先在上面填好 GitHub 令牌再删除。"; return; }
@@ -4177,7 +4319,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230c" defer></script>
+<script src="upload.js?v=20261230d" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
