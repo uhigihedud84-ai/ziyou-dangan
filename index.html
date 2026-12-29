@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229a" />
+    <link rel="stylesheet" href="upload.css?v=20261229b" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -109,7 +109,7 @@
       /* 顶部栏 */
       header.site{background:var(--surface);border-bottom:1px solid var(--line)}
       .site-in{max-width:860px;margin:0 auto;padding:7px 14px;display:flex;align-items:center;gap:10px}
-      .logo{font-size:18px;font-weight:800;letter-spacing:.05em;cursor:pointer;background:none;border:0;color:var(--ink);padding:6px 0;text-align:left}
+      .logo{flex:none;white-space:nowrap;font-size:18px;font-weight:800;letter-spacing:.05em;cursor:pointer;background:none;border:0;color:var(--ink);padding:6px 0;text-align:left}
       .logo em{font-style:normal;color:var(--teal)}
       .site-in .spacer{flex:1}
       .site-in nav{display:flex;gap:2px}
@@ -181,6 +181,23 @@
       .auth-user-email{word-break:break-all;text-align:center;font-size:15px;font-weight:600;margin:6px 0 18px}
       .auth-logout{width:100%;background:none;color:var(--err);border:1px solid var(--line);border-radius:9px;padding:11px 0;font-size:14.5px;cursor:pointer}
       .auth-logout:hover{background:var(--chip-bg)}
+      /* 登录后圆头像 + 资料卡 */
+      .auth-avatar{flex:none;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--teal),var(--btn));color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;line-height:1;overflow:hidden}
+      .auth-btn.on{padding:4px}
+      .profile-banner{height:74px;margin:-22px -22px 0;border-radius:16px 16px 0 0;background:linear-gradient(120deg,var(--btn),var(--teal) 55%,#7b6fd0)}
+      .profile-avatar{width:84px;height:84px;border-radius:50%;margin:-42px auto 8px;background:linear-gradient(135deg,var(--teal),var(--btn));color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;line-height:1;border:4px solid var(--surface);box-sizing:border-box;overflow:hidden;position:relative}
+      .profile-name{text-align:center;font-size:19px;font-weight:700;margin:0 0 8px;word-break:break-word}
+      .profile-badge{display:block;width:fit-content;margin:0 auto 16px;background:var(--badge-bg);color:var(--badge-ink);border-radius:999px;padding:3px 14px;font-size:12.5px;font-weight:700}
+      .profile-stats{display:flex;text-align:center;margin:0 0 18px}
+      .profile-stat{flex:1}
+      .profile-stat + .profile-stat{border-left:1px solid var(--line)}
+      .profile-stat .num{font-size:20px;font-weight:700}
+      .profile-stat .lab{color:var(--muted);font-size:12.5px;margin-top:2px}
+      .profile-edit{width:100%;background:none;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:11px 0;font-size:14.5px;cursor:pointer;margin:0 0 10px}
+      .profile-edit:hover{background:var(--chip-bg)}
+      .auth-field input[readonly]{color:var(--muted);background:var(--chip-bg)}
+      .auth-field-note{color:var(--muted);font-size:12.5px;margin:5px 0 0}
+      .profile-back{width:100%;background:none;color:var(--muted);border:0;padding:10px 0 2px;font-size:14px;cursor:pointer}
       @media (prefers-reduced-motion: reduce){ .auth-mask,.auth-card{transition:none} }
 
       /* 标语 + 横幅 */
@@ -405,7 +422,7 @@
         <nav>
           <button type="button" class="auth-btn" id="authBtn" aria-label="登录" aria-expanded="false">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5"/></svg>
-            <span id="authBtnText">登录</span>
+            <span class="auth-avatar" id="authAvatar" hidden></span><span id="authBtnText">登录</span>
           </button>
           <button type="button" class="notice-btn" id="noticeBtn" aria-label="通知" aria-expanded="false">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5v-5a6 6 0 0 1 12 0v5l1.6 2.8H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg>
@@ -448,10 +465,34 @@
         <p class="auth-switch" id="authSwitchLine">还没有账号？<button type="button" id="authSwitch">去注册</button></p>
       </div>
       <div id="authUserWrap" hidden>
-        <h3>我的账号</h3>
-        <p class="auth-sub">已登录</p>
-        <p class="auth-user-email" id="authUserEmail"></p>
+        <div class="profile-banner"></div>
+        <div class="profile-avatar" id="profileAvatar"></div>
+        <p class="profile-name" id="profileName"></p>
+        <span class="profile-badge">基本账户</span>
+        <div class="profile-stats">
+          <div class="profile-stat"><div class="num" id="profileDlNum">0/20</div><div class="lab">今日已下载 · 每日限额</div></div>
+          <div class="profile-stat"><div class="num">正常</div><div class="lab">账号状态</div></div>
+        </div>
+        <button type="button" class="profile-edit" id="authEditBtn">✎ 编辑个人资料</button>
         <button type="button" class="auth-logout" id="authLogout">退出登录</button>
+      </div>
+      <div id="authEditWrap" hidden>
+        <h3>编辑个人资料</h3>
+        <p class="auth-sub">改完点保存更改</p>
+        <form id="authEditForm" novalidate>
+          <div class="auth-field">
+            <label for="authEditEmail">电子邮件</label>
+            <input type="email" id="authEditEmail" readonly />
+            <p class="auth-field-note">邮箱是登录账号，暂不支持修改</p>
+          </div>
+          <div class="auth-field">
+            <label for="authEditNickname">昵称</label>
+            <input type="text" id="authEditNickname" maxlength="20" placeholder="给自己起个昵称（最多 20 字）" />
+          </div>
+          <p class="auth-msg" id="authEditMsg" hidden></p>
+          <button type="submit" class="auth-submit" id="authEditSave">保存更改</button>
+        </form>
+        <button type="button" class="profile-back" id="authEditBack">‹ 返回</button>
       </div>
     </div>
 
@@ -2148,6 +2189,7 @@
       var authMask = document.getElementById("authMask");
       var authCard = document.getElementById("authCard");
       var authMode = "login"; /* login | signup */
+      var authEditing = false;
       var authBusy = false;
       var authRefreshTimer = null;
       function authSession(){
@@ -2165,7 +2207,7 @@
           access_token: data.access_token,
           refresh_token: data.refresh_token || "",
           expires_at: data.expires_at || (Math.floor(Date.now() / 1000) + (data.expires_in || 3600)),
-          user: { id: (data.user && data.user.id) || "", email: (data.user && data.user.email) || "" }
+          user: { id: (data.user && data.user.id) || "", email: (data.user && data.user.email) || "", user_metadata: (data.user && data.user.user_metadata) || {} }
         };
         try { localStorage.setItem(AUTH_LS, JSON.stringify(s)); } catch (e) {}
         authScheduleRefresh();
@@ -2184,13 +2226,13 @@
         if (ms > 2147483000) ms = 2147483000;
         authRefreshTimer = setTimeout(function(){ authRefresh(); }, ms);
       }
-      function authFetch(path, body, token){
+      function authFetch(path, body, token, method){
         var ctrl = ("AbortController" in window) ? new AbortController() : null;
         var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 15000) : null;
         var headers = { "apikey": AUTH_KEY, "Content-Type": "application/json" };
         if (token) headers["Authorization"] = "Bearer " + token;
         return fetch(AUTH_URL + path, {
-          method: "POST",
+          method: method || "POST",
           headers: headers,
           body: body ? JSON.stringify(body) : undefined,
           signal: ctrl ? ctrl.signal : undefined
@@ -2226,14 +2268,99 @@
             return false;
           });
       }
+      function authNickname(s){
+        s = s || authSession();
+        if (!s) return "";
+        var nick = s.user.user_metadata && s.user.user_metadata.nickname;
+        if (nick && String(nick).trim()) return String(nick).trim();
+        return String(s.user.email || "").split("@")[0];
+      }
+      function authAvatarLetter(s){
+        var name = authNickname(s);
+        return name ? name.charAt(0).toUpperCase() : "我";
+      }
+      /* 下载限额（前端计数）：未登录每天5本，登录每天20本；
+         同一本书同一天重复点只算1本。清缓存/直达链接能绕过，是软限额。 */
+      var DL_QUOTA_KEY = "ziyou_dl_quota_v1";
+      var DL_LIMIT_GUEST = 5, DL_LIMIT_USER = 20;
+      function dlToday(){
+        var d = new Date(), pad = function(n){ return (n < 10 ? "0" : "") + n; };
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+      }
+      function dlQuotaLoad(){
+        var today = dlToday(), q = null;
+        try { q = JSON.parse(localStorage.getItem(DL_QUOTA_KEY) || "null"); } catch (e) {}
+        if (!q || q.date !== today) q = { date: today, guest: [], users: {} };
+        if (!Array.isArray(q.guest)) q.guest = [];
+        if (!q.users || typeof q.users !== "object") q.users = {};
+        return q;
+      }
+      function dlQuotaSave(q){
+        try { localStorage.setItem(DL_QUOTA_KEY, JSON.stringify(q)); } catch (e) {}
+      }
+      function dlIdentity(){
+        var s = authSession();
+        if (s && s.user.id) return { user: true, id: s.user.id, limit: DL_LIMIT_USER };
+        return { user: false, id: "", limit: DL_LIMIT_GUEST };
+      }
+      function dlTodayList(q, ident){
+        if (ident.user){
+          if (!Array.isArray(q.users[ident.id])) q.users[ident.id] = [];
+          return q.users[ident.id];
+        }
+        return q.guest;
+      }
+      function dlTodayCount(){
+        var q = dlQuotaLoad();
+        return dlTodayList(q, dlIdentity()).length;
+      }
+      function dlGate(bookId){
+        if (!bookId) return true;
+        var ident = dlIdentity();
+        var q = dlQuotaLoad();
+        var list = dlTodayList(q, ident);
+        if (list.indexOf(bookId) >= 0) return true;
+        if (list.length >= ident.limit){
+          if (ident.user){
+            alert("今天的 " + ident.limit + " 本下载额度用完了，明天再来下载吧。在线阅读不受影响。");
+          } else {
+            alert("今天未登录的 " + ident.limit + " 本下载额度用完了。登录后每天可以下载 " + DL_LIMIT_USER + " 本。");
+            openAuth();
+          }
+          return false;
+        }
+        list.push(bookId);
+        dlQuotaSave(q);
+        return true;
+      }
+      window.__ziyouDlGate = dlGate;
+      window.__ziyouDlTodayCount = dlTodayCount;
+      /* 捕获阶段先过限额闸：超限就拦下，不让后面的直链/分片下载处理跑 */
+      document.addEventListener("click", function(e){
+        var a = e.target.closest ? e.target.closest("a[download][data-book-id]") : null;
+        if (!a) return;
+        if (!dlGate(a.getAttribute("data-book-id"))){
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
       function paintAuthBtn(){
         var s = authSession();
+        var avatar = document.getElementById("authAvatar");
+        var icon = authBtn.querySelector("svg");
         if (s){
-          authBtnText.textContent = s.user.email;
+          /* 登录后只显示圆头像，不再显示长邮箱，免得挤变形顶栏标题 */
+          avatar.textContent = authAvatarLetter(s);
+          avatar.hidden = false;
+          if (icon) icon.style.display = "none";
+          authBtnText.hidden = true;
           authBtn.classList.add("on");
-          authBtn.setAttribute("aria-label", "我的账号：" + s.user.email);
-          authBtn.title = s.user.email;
+          authBtn.setAttribute("aria-label", "我的账号：" + authNickname(s));
+          authBtn.title = authNickname(s);
         } else {
+          avatar.hidden = true;
+          if (icon) icon.style.display = "";
+          authBtnText.hidden = false;
           authBtnText.textContent = "登录";
           authBtn.classList.remove("on");
           authBtn.setAttribute("aria-label", "登录");
@@ -2253,8 +2380,17 @@
         authBtn.setAttribute("aria-expanded", authOpen ? "true" : "false");
         var s = authSession();
         document.getElementById("authFormWrap").hidden = !!s;
-        document.getElementById("authUserWrap").hidden = !s;
-        if (s) document.getElementById("authUserEmail").textContent = s.user.email;
+        document.getElementById("authUserWrap").hidden = !s || authEditing;
+        document.getElementById("authEditWrap").hidden = !s || !authEditing;
+        if (s){
+          document.getElementById("profileAvatar").textContent = authAvatarLetter(s);
+          document.getElementById("profileName").textContent = authNickname(s);
+          document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + DL_LIMIT_USER;
+          document.getElementById("authEditEmail").value = s.user.email;
+          var nickInput = document.getElementById("authEditNickname");
+          if (document.activeElement !== nickInput)
+            nickInput.value = (s.user.user_metadata && s.user.user_metadata.nickname) || "";
+        }
         var login = authMode === "login";
         document.getElementById("authTabLogin").setAttribute("aria-pressed", login ? "true" : "false");
         document.getElementById("authTabSignup").setAttribute("aria-pressed", login ? "false" : "true");
@@ -2269,6 +2405,7 @@
       function openAuth(){
         if (authOpen) return;
         authOpen = true;
+        authEditing = false;
         authSetMsg("");
         paintAuth();
         /* 弹窗占一条历史记录：按返回先关弹窗，不退出网站 */
@@ -2352,6 +2489,45 @@
         }).catch(function(){
           authBusy = false; paintAuth();
           authSetMsg("连不上登录服务器，检查一下网络再试。国内不开代理时也可能连不上，可以换个网络试试。");
+        });
+      });
+      document.getElementById("authEditBtn").addEventListener("click", function(){
+        authEditing = true;
+        var m = document.getElementById("authEditMsg"); m.hidden = true; m.textContent = "";
+        paintAuth();
+      });
+      document.getElementById("authEditBack").addEventListener("click", function(){
+        authEditing = false; paintAuth();
+      });
+      document.getElementById("authEditForm").addEventListener("submit", function(e){
+        e.preventDefault();
+        var s = authSession();
+        if (!s || authBusy) return;
+        var nick = document.getElementById("authEditNickname").value.trim();
+        var m = document.getElementById("authEditMsg");
+        function editMsg(t, ok){ m.textContent = t; m.hidden = !t; m.classList.toggle("ok", !!ok); }
+        if (nick.length > 20){ editMsg("昵称太长了，最多 20 个字。"); return; }
+        authBusy = true;
+        var saveBtn = document.getElementById("authEditSave");
+        saveBtn.disabled = true; saveBtn.textContent = "保存中…"; editMsg("");
+        authFetch("/auth/v1/user", { data: { nickname: nick } }, s.access_token, "PUT").then(function(r){
+          authBusy = false; saveBtn.disabled = false; saveBtn.textContent = "保存更改";
+          if (r.ok && r.data){
+            var cur = authSession();
+            if (cur){
+              cur.user.user_metadata = r.data.user_metadata || { nickname: nick };
+              if (r.data.email) cur.user.email = r.data.email;
+              try { localStorage.setItem(AUTH_LS, JSON.stringify(cur)); } catch (err) {}
+            }
+            paintAuthBtn();
+            authEditing = false; paintAuth();
+            return;
+          }
+          if (r.status === 401){ editMsg("登录过期了，退出后重新登录再改。"); return; }
+          editMsg("保存没成功，再试一次；还不行就检查一下网络。");
+        }).catch(function(){
+          authBusy = false; saveBtn.disabled = false; saveBtn.textContent = "保存更改";
+          editMsg("连不上服务器，检查一下网络再试。");
         });
       });
       document.getElementById("authLogout").addEventListener("click", function(){
@@ -3114,7 +3290,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229a" defer></script>
+<script src="upload.js?v=20261229b" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
