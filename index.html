@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261229f" />
+    <link rel="stylesheet" href="upload.css?v=20261229g" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -182,13 +182,14 @@
       .admin-search{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:10px 12px;font-size:14.5px;font-family:inherit;margin:0 0 10px}
       .admin-search:focus{outline:2px solid var(--teal);outline-offset:-1px;border-color:transparent}
       .admin-list{max-height:46vh;overflow-y:auto;margin:0 0 12px;text-align:left}
-      .admin-row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}
+      .admin-row{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;padding:7px 2px;border-bottom:1px solid var(--line)}
       .admin-row:last-child{border-bottom:0}
-      .admin-main{flex:1;min-width:0}
-      .admin-email{font-size:14px;font-weight:600;word-break:break-all}
-      .admin-sub{font-size:12.5px;color:var(--muted);margin-top:2px;word-break:break-all}
-      .admin-role{flex:none;font-size:12px;font-weight:700;color:var(--teal-dark)}
-      .admin-act{flex:none;background:none;border:1px solid var(--line);color:var(--teal-dark);border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer}
+      .admin-main{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .admin-email{font-size:12.5px;font-weight:600}
+      .admin-nick{font-size:11px;color:var(--muted);margin-left:4px}
+      .admin-when{flex:none;font-size:11px;color:var(--muted);white-space:nowrap}
+      .admin-role{flex:none;font-size:11px;font-weight:700;color:var(--teal-dark);white-space:nowrap}
+      .admin-act{flex:none;background:none;border:1px solid var(--line);color:var(--teal-dark);border-radius:7px;padding:4px 7px;font-size:12px;cursor:pointer;white-space:nowrap}
       .admin-act[disabled]{opacity:.55;cursor:default}
       .auth-logout{width:100%;background:none;color:var(--err);border:1px solid var(--line);border-radius:9px;padding:11px 0;font-size:14.5px;cursor:pointer}
       .auth-logout:hover{background:var(--chip-bg)}
@@ -2747,15 +2748,29 @@
         rows.forEach(function(row){
           var div = document.createElement("div"); div.className = "admin-row";
           var main = document.createElement("div"); main.className = "admin-main";
-          var em = document.createElement("div"); em.className = "admin-email";
+          var em = document.createElement("span"); em.className = "admin-email";
           em.textContent = row.email || "(没邮箱)";
-          var sub = document.createElement("div"); sub.className = "admin-sub";
-          var when = row.created_at ? String(row.created_at).slice(0, 10) : "";
-          sub.textContent = [row.nickname || "", when ? "注册 " + when : ""].filter(Boolean).join(" · ");
-          main.appendChild(em); main.appendChild(sub);
+          main.title = row.email || "";
+          if (row.nickname){
+            var nickEl = document.createElement("span"); nickEl.className = "admin-nick";
+            nickEl.textContent = row.nickname;
+            em.appendChild(nickEl);
+          }
+          var when = "";
+          if (row.created_at){
+            var d = new Date(row.created_at);
+            if (!isNaN(d.getTime())){
+              var pad = function(n){ return (n < 10 ? "0" : "") + n; };
+              when = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
+                + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+            } else when = String(row.created_at).slice(0, 10);
+          }
+          main.appendChild(em);
+          var whenEl = document.createElement("span"); whenEl.className = "admin-when";
+          whenEl.textContent = when;
           var roleEl = document.createElement("span"); roleEl.className = "admin-role";
           roleEl.textContent = authRoleLabel(row.role);
-          div.appendChild(main); div.appendChild(roleEl);
+          div.appendChild(main); div.appendChild(whenEl); div.appendChild(roleEl);
           if (row.role !== "admin"){
             var btn = document.createElement("button");
             btn.type = "button"; btn.className = "admin-act";
@@ -3568,7 +3583,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261229f" defer></script>
+<script src="upload.js?v=20261229g" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
