@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230i" />
+    <link rel="stylesheet" href="upload.css?v=20261230j" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -839,7 +839,6 @@
             <div class="up-field">
               <label for="upToken">GitHub 令牌</label>
               <input type="password" id="upToken" autocomplete="off" placeholder="github_pat_ 开头的那串" />
-              <p class="hint">新上传的书存在新仓库 ziyou-dangan-2（旧书还在原仓库）。令牌要同时授权 ziyou-dangan 和 ziyou-dangan-2 两个仓库、Contents 读写；旧令牌去 GitHub 设置里把新仓库加上，或重新生成一个。</p>
               <p class="hint"><label style="display:inline;font-weight:400"><input type="checkbox" id="upRemember" /> 在这台设备记住令牌</label>
               <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
             </div>
@@ -4496,7 +4495,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230i" defer></script>
+<script src="upload.js?v=20261230j" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

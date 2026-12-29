@@ -1,13 +1,13 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v70";
+var CACHE = "ziyou-dangan-v71";
 var SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-maskable.svg",
-  "./upload.css?v=20261230i",
-  "./upload.js?v=20261230i"
+  "./upload.css?v=20261230j",
+  "./upload.js?v=20261230j"
 ];
 
 self.addEventListener("install", function (e) {
