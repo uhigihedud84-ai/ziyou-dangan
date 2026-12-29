@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230g" />
+    <link rel="stylesheet" href="upload.css?v=20261230h" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -134,7 +134,7 @@
       .notice-date{color:var(--muted);font-size:12.5px;margin-top:3px}
       .notice-empty{padding:18px 16px;color:var(--muted);font-size:14px}
       .notice-text{color:var(--muted);font-size:13.5px;line-height:1.55;margin-top:3px;white-space:pre-wrap;word-break:break-word}
-      .notice-img{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:10px;margin-top:8px;cursor:zoom-in}
+      .notice-img{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:10px;margin:0 0 8px;cursor:zoom-in}
       .notice-lightbox{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box}
       .notice-lightbox img{max-width:100%;max-height:100%;border-radius:8px}
       .sbnotice-preview{max-width:100%;max-height:220px;border-radius:10px;display:block;margin-top:8px}
@@ -578,7 +578,7 @@
         <div class="auth-field">
           <label>图片（可不加）</label>
           <div class="avatar-actions" style="justify-content:flex-start">
-            <button type="button" class="avatar-btn" id="sbNoticeImgPick">加图片</button>
+            <button type="button" class="avatar-btn" id="sbNoticeImgPick">＋ 添加图片</button>
             <button type="button" class="avatar-btn remove" id="sbNoticeImgRemove" hidden>去掉图片</button>
           </div>
           <input type="file" id="sbNoticeImgFile" accept="image/*" hidden />
@@ -2421,16 +2421,6 @@
           ico.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 8.5h8M8 12.5h8M8 16.5h5"/></svg>';
           var body = document.createElement("div");
           body.className = "notice-body";
-          var t = document.createElement("div");
-          t.className = "notice-title";
-          t.textContent = n.title;
-          body.appendChild(t);
-          if (n.body){
-            var tx = document.createElement("div");
-            tx.className = "notice-text";
-            tx.textContent = n.body;
-            body.appendChild(tx);
-          }
           if (n.image){
             var im = document.createElement("img");
             im.className = "notice-img"; im.src = n.image; im.alt = "通知图片"; im.loading = "lazy";
@@ -2441,6 +2431,16 @@
               lb.hidden = false;
             });
             body.appendChild(im);
+          }
+          var t = document.createElement("div");
+          t.className = "notice-title";
+          t.textContent = n.title;
+          body.appendChild(t);
+          if (n.body){
+            var tx = document.createElement("div");
+            tx.className = "notice-text";
+            tx.textContent = n.body;
+            body.appendChild(tx);
           }
           var d = document.createElement("div");
           d.className = "notice-date";
@@ -3651,7 +3651,7 @@
         prev.hidden = !sbNoticeImageData;
         if (sbNoticeImageData) prev.src = sbNoticeImageData; else prev.removeAttribute("src");
         document.getElementById("sbNoticeImgRemove").hidden = !sbNoticeImageData;
-        document.getElementById("sbNoticeImgPick").textContent = sbNoticeImageData ? "换一张图" : "加图片";
+        document.getElementById("sbNoticeImgPick").textContent = sbNoticeImageData ? "换一张图" : "＋ 添加图片";
       }
       document.getElementById("sbNoticeImgPick").addEventListener("click", function(){
         document.getElementById("sbNoticeImgFile").click();
@@ -4475,7 +4475,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230g" defer></script>
+<script src="upload.js?v=20261230h" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
