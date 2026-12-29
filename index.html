@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230f" />
+    <link rel="stylesheet" href="upload.css?v=20261230g" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -134,6 +134,10 @@
       .notice-date{color:var(--muted);font-size:12.5px;margin-top:3px}
       .notice-empty{padding:18px 16px;color:var(--muted);font-size:14px}
       .notice-text{color:var(--muted);font-size:13.5px;line-height:1.55;margin-top:3px;white-space:pre-wrap;word-break:break-word}
+      .notice-img{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:10px;margin-top:8px;cursor:zoom-in}
+      .notice-lightbox{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box}
+      .notice-lightbox img{max-width:100%;max-height:100%;border-radius:8px}
+      .sbnotice-preview{max-width:100%;max-height:220px;border-radius:10px;display:block;margin-top:8px}
       .notice-panel{max-height:72vh;overflow-y:auto}
       .notice-pub{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
       .notice-pub-send{background:var(--btn);color:#fff;border:0;border-radius:8px;padding:9px 22px;font-size:14px;cursor:pointer;font-weight:600}
@@ -571,6 +575,16 @@
           <label for="sbNoticeBody">正文（可不填）</label>
           <textarea id="sbNoticeBody" rows="3" maxlength="500" placeholder="想多说两句就写这里" style="width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:11px 12px;font-size:15px;font-family:inherit"></textarea>
         </div>
+        <div class="auth-field">
+          <label>图片（可不加）</label>
+          <div class="avatar-actions" style="justify-content:flex-start">
+            <button type="button" class="avatar-btn" id="sbNoticeImgPick">加图片</button>
+            <button type="button" class="avatar-btn remove" id="sbNoticeImgRemove" hidden>去掉图片</button>
+          </div>
+          <input type="file" id="sbNoticeImgFile" accept="image/*" hidden />
+          <img class="sbnotice-preview" id="sbNoticeImgPreview" alt="通知图片预览" hidden />
+          <p class="auth-field-note">选图后会自动压缩，铃铛里能看到，点开看大图</p>
+        </div>
         <p class="auth-msg" id="sbNoticeMsg" hidden></p>
         <button type="button" class="auth-submit" id="sbNoticeSend">发布通知</button>
         <div id="sbNoticeList" style="margin-top:14px"></div>
@@ -606,6 +620,7 @@
     </div>
 
 
+    <div class="notice-lightbox" id="noticeLightbox" hidden><img id="noticeLightboxImg" alt="通知大图" /></div>
     <div class="drawer-mask" id="drawerMask"></div>
     <aside class="drawer" id="drawer" aria-label="菜单" aria-hidden="true">
       <div class="drawer-head"><span class="logo">自由<em>档案</em></span></div>
@@ -2416,6 +2431,17 @@
             tx.textContent = n.body;
             body.appendChild(tx);
           }
+          if (n.image){
+            var im = document.createElement("img");
+            im.className = "notice-img"; im.src = n.image; im.alt = "通知图片"; im.loading = "lazy";
+            im.addEventListener("click", function(e){
+              e.stopPropagation();
+              var lb = document.getElementById("noticeLightbox");
+              document.getElementById("noticeLightboxImg").src = n.image;
+              lb.hidden = false;
+            });
+            body.appendChild(im);
+          }
           var d = document.createElement("div");
           d.className = "notice-date";
           d.textContent = n.date;
@@ -2442,6 +2468,10 @@
       }
       noticeBtn.addEventListener("click", function(){
         if (noticeOpen) closeNotice(); else openNotice();
+      });
+      document.getElementById("noticeLightbox").addEventListener("click", function(){
+        this.hidden = true;
+        document.getElementById("noticeLightboxImg").src = "";
       });
       document.addEventListener("click", function(e){
         if (!noticeOpen) return;
@@ -3541,14 +3571,21 @@
         m.classList.toggle("ok", !!ok);
       }
       function loadSbNotices(){
-        return fetch(AUTH_URL + "/rest/v1/notices?select=id,title,body,created_at&order=created_at.desc&limit=50", {
-          headers: { "apikey": AUTH_KEY }
-        }).then(function(res){ return res.ok ? res.json() : null; }).then(function(rows){
+        function q(sel){
+          return fetch(AUTH_URL + "/rest/v1/notices?select=" + sel + "&order=created_at.desc&limit=50", {
+            headers: { "apikey": AUTH_KEY }
+          }).then(function(res){ return res.ok ? res.json() : null; });
+        }
+        return q("id,title,body,image_data,created_at").then(function(rows){
+          /* 图片列还没建（SQL 没跑）时退回纯文字读法，通知照常显示 */
+          return Array.isArray(rows) ? rows : q("id,title,body,created_at");
+        }).then(function(rows){
           if (!Array.isArray(rows)) return;
           SB_NOTICES = rows.map(function(r){
             var d = new Date(r.created_at);
             return {
               id: "sb-" + r.id, sbId: r.id, title: r.title || "", body: r.body || "",
+              image: (typeof r.image_data === "string" && r.image_data.indexOf("data:image/") === 0) ? r.image_data : "",
               ts: isNaN(d.getTime()) ? 0 : d.getTime(),
               date: isNaN(d.getTime()) ? "" : d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日"
             };
@@ -3567,7 +3604,7 @@
         SB_NOTICES.forEach(function(n){
           var row = document.createElement("div"); row.className = "review-row";
           var t = document.createElement("div"); t.className = "rt"; t.textContent = n.title;
-          var meta = document.createElement("div"); meta.className = "rm"; meta.textContent = n.date;
+          var meta = document.createElement("div"); meta.className = "rm"; meta.textContent = n.date + (n.image ? " · 带图片" : "");
           var acts = document.createElement("div"); acts.className = "review-acts";
           var del = document.createElement("button"); del.type = "button"; del.className = "no"; del.textContent = "删除";
           del.addEventListener("click", function(){ deleteSbNotice(n, del, null); });
@@ -3607,6 +3644,53 @@
       document.getElementById("authNoticeBack").addEventListener("click", function(){
         authNoticing = false; paintAuth();
       });
+      var sbNoticeImageData = "";
+      function sbNoticeSetImage(data){
+        sbNoticeImageData = data || "";
+        var prev = document.getElementById("sbNoticeImgPreview");
+        prev.hidden = !sbNoticeImageData;
+        if (sbNoticeImageData) prev.src = sbNoticeImageData; else prev.removeAttribute("src");
+        document.getElementById("sbNoticeImgRemove").hidden = !sbNoticeImageData;
+        document.getElementById("sbNoticeImgPick").textContent = sbNoticeImageData ? "换一张图" : "加图片";
+      }
+      document.getElementById("sbNoticeImgPick").addEventListener("click", function(){
+        document.getElementById("sbNoticeImgFile").click();
+      });
+      document.getElementById("sbNoticeImgRemove").addEventListener("click", function(){
+        document.getElementById("sbNoticeImgFile").value = "";
+        sbNoticeSetImage("");
+      });
+      document.getElementById("sbNoticeImgFile").addEventListener("change", function(){
+        var f = this.files && this.files[0];
+        if (!f) return;
+        if (!/^image\//.test(f.type)){ sbNoticeMsgShow("这不是图片文件，选一张图片。"); this.value = ""; return; }
+        if (f.size > 20 * 1048576){ sbNoticeMsgShow("图片太大了（超过 20 MB），换一张小一点的。"); this.value = ""; return; }
+        sbNoticeMsgShow("正在压缩图片…", true);
+        var url = URL.createObjectURL(f);
+        var img = new Image();
+        img.onload = function(){
+          URL.revokeObjectURL(url);
+          var maxSide = 1280;
+          var scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+          var data = "";
+          for (var i = 0; i < 5; i++){
+            var c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+            var ctx = c.getContext("2d");
+            ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            data = c.toDataURL("image/jpeg", 0.82 - i * 0.1);
+            if (data.length < 900000) break;
+            scale *= 0.75;
+          }
+          if (!data || data.length > 1400000){ sbNoticeMsgShow("这张图压不小，换一张试试。"); return; }
+          sbNoticeSetImage(data);
+          sbNoticeMsgShow("图片加好了，约 " + Math.round(data.length * 0.75 / 1024) + " KB。", true);
+        };
+        img.onerror = function(){ URL.revokeObjectURL(url); sbNoticeMsgShow("这张图打不开，换一张试试。"); };
+        img.src = url;
+      });
       document.getElementById("sbNoticeSend").addEventListener("click", function(){
         var s = authSession();
         if (!s || !authCanReview(s)){ sbNoticeMsgShow("只有始建者和管理者能发通知。"); return; }
@@ -3616,18 +3700,22 @@
         if (!title){ sbNoticeMsgShow("先填通知标题。"); titleEl.focus(); return; }
         var btn = document.getElementById("sbNoticeSend");
         btn.disabled = true; btn.textContent = "正在发布…";
-        authFetch("/rest/v1/notices", {
-          title: title, body: (bodyEl.value || "").trim(), author_email: s.user.email
-        }, s.access_token, "POST", { "Prefer": "return=minimal" }).then(function(r){
-          if (!r.ok) throw new Error(r.status);
+        var payload = { title: title, body: (bodyEl.value || "").trim(), author_email: s.user.email };
+        if (sbNoticeImageData) payload.image_data = sbNoticeImageData;
+        authFetch("/rest/v1/notices", payload, s.access_token, "POST", { "Prefer": "return=minimal" }).then(function(r){
+          if (!r.ok) throw new Error(sbNoticeImageData ? "img" : r.status);
           titleEl.value = ""; bodyEl.value = "";
+          document.getElementById("sbNoticeImgFile").value = "";
+          sbNoticeSetImage("");
           sbNoticeMsgShow("发布成功，点顶栏铃铛就能看到，大家刷新后也能看到。", true);
           return loadSbNotices();
         }).then(function(){
           try { localStorage.setItem("ziyou_notices_read_sb_v1", String(sbNoticeMaxId())); } catch (e) {}
           paintNoticeDot();
-        }).catch(function(){
-          sbNoticeMsgShow("发布没成功。可能是还没在 Supabase 跑管理者 SQL（里面有通知表），跑完再试。");
+        }).catch(function(err){
+          sbNoticeMsgShow(err && err.message === "img"
+            ? "带图发布没成功。可能是还没在 Supabase 跑通知图片 SQL，跑完再试；去掉图片发纯文字也可以。"
+            : "发布没成功。可能是还没在 Supabase 跑管理者 SQL（里面有通知表），跑完再试。");
         }).then(function(){ btn.disabled = false; btn.textContent = "发布通知"; });
       });
       loadSbNotices();
@@ -4387,7 +4475,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230f" defer></script>
+<script src="upload.js?v=20261230g" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
