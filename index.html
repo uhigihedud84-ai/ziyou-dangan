@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230b" />
+    <link rel="stylesheet" href="upload.css?v=20261230c" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -202,6 +202,24 @@
       .profile-avatar{width:84px;height:84px;border-radius:50%;margin:-42px auto 8px;background:linear-gradient(135deg,var(--teal),var(--btn));color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;line-height:1;border:4px solid var(--surface);box-sizing:border-box;overflow:hidden;position:relative}
       .profile-name{text-align:center;font-size:19px;font-weight:700;margin:0 0 8px;word-break:break-word}
       .profile-badge{display:block;width:fit-content;margin:0 auto 16px;background:var(--badge-bg);color:var(--badge-ink);border-radius:999px;padding:3px 14px;font-size:12.5px;font-weight:700}
+      .profile-badge.badge-basic{background:#e8edf2;color:#5b6b7a}
+      .profile-badge.badge-premium{background:linear-gradient(180deg,#ffd95e,#f5b921);color:#4a3200;box-shadow:inset 0 1px 0 rgba(255,255,255,.65)}
+      .profile-badge.badge-manager{background:#0e7c66;color:#fff}
+      .profile-badge.badge-founder{background:linear-gradient(120deg,#5b21b6,#9d174d);color:#ffe9a8}
+      .admin-role{border-radius:999px;padding:2px 8px;background:#e8edf2;color:#5b6b7a}
+      .admin-role.role-premium{background:linear-gradient(180deg,#ffd95e,#f5b921);color:#4a3200}
+      .admin-role.role-manager{background:#0e7c66;color:#fff}
+      .admin-role.role-founder{background:linear-gradient(120deg,#5b21b6,#9d174d);color:#ffe9a8}
+      .pubup-tabs{display:flex;border-bottom:2px solid var(--line);margin:0 0 16px}
+      .pubup-tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);font-size:16px;padding:10px 0;cursor:pointer;font-family:inherit}
+      .pubup-tabs button[aria-pressed="true"]{color:var(--teal-dark);font-weight:700;border-bottom-color:var(--teal)}
+      .myup-row{border-bottom:1px solid var(--line);padding:11px 2px;text-align:left}
+      .myup-row .mt{font-size:15px;font-weight:700;word-break:break-word}
+      .myup-row .mm{font-size:12.5px;color:var(--muted);line-height:1.7}
+      .myup-status{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700;margin-left:6px;vertical-align:1px}
+      .myup-status.pending{background:#fef3c7;color:#92400e}
+      .myup-status.approved{background:#d1fae5;color:#065f46}
+      .myup-status.rejected{background:#fee2e2;color:#991b1b}
       .profile-stats{display:flex;text-align:center;margin:0 0 18px}
       .profile-stat{flex:1}
       .profile-stat + .profile-stat{border-left:1px solid var(--line)}
@@ -525,7 +543,7 @@
       </div>
       <div id="authAdminWrap" hidden>
         <h3>管理用户</h3>
-        <p class="auth-sub">升级高级账户每天可下载 50 本，基本账户 20 本</p>
+        <p class="auth-sub">高级账户每天可下载 50 本，基本账户 20 本；管理者能审书，不能改别人身份</p>
         <input type="search" class="admin-search" id="authAdminSearch" placeholder="搜索邮箱或昵称" autocomplete="off" />
         <p class="admin-count" id="authAdminCount"></p>
         <p class="auth-msg" id="authAdminMsg" hidden></p>
@@ -606,7 +624,7 @@
       </button>
       <button type="button" class="drawer-item" id="menuUpload" hidden>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16.5v-12"/><path d="m6.5 9 5.5-5.5L17.5 9"/><path d="M4 20.5h16"/></svg>
-        <span class="grow">上传（管理员专用）</span>
+        <span class="grow">上传（始建者专用）</span>
       </button>
       <button type="button" class="drawer-item" id="menuFix">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3.5a2.8 2.8 0 0 1 4 4L8 20.5l-5 1 1-5z"/></svg>
@@ -848,6 +866,33 @@
       <section id="pubUploadView" hidden>
         <div class="pubup-box">
           <h2>书籍上传</h2>
+          <div class="pubup-tabs" role="tablist">
+            <button type="button" id="pubUpTabAdd" aria-pressed="true">添加书籍</button>
+            <button type="button" id="pubUpTabZip" aria-pressed="false">压缩工具</button>
+            <button type="button" id="pubUpTabMy" aria-pressed="false">我的上传</button>
+          </div>
+          <div id="pubZipWrap" hidden>
+            <p class="pubup-msg ok" style="color:var(--muted)">书超过 50 MB 传不了时，在这里先压一下：选文件、点压缩，压到 50 MB 以内就能直接拿去上传。TXT 压得最明显，EPUB、DOCX 本身就是压缩过的，多半压不动，PDF 看情况。</p>
+            <div class="pubup-drop" id="pubZipDrop" role="button" tabindex="0" aria-label="选择要压缩的书">
+              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A6 6 0 0 1 19.3 11 3.8 3.8 0 0 1 18 18z"/><path d="M12 12v7"/><path d="m8.8 15.2 3.2-3.2 3.2 3.2"/></svg>
+              <div class="big">拖放</div>
+              <div>文件在这里</div>
+              <div class="fn" id="pubZipFileName"></div>
+            </div>
+            <button type="button" class="pubup-browse" id="pubZipBrowse">＋ 浏览文件</button>
+            <input type="file" id="pubZipFile" accept="application/pdf,.pdf,application/epub+zip,.epub,text/plain,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/x-mobipocket-ebook,.mobi" hidden />
+            <button type="button" class="pubup-submit" id="pubZipGo">压缩</button>
+            <p class="pubup-msg" id="pubZipMsg" hidden></p>
+            <div class="review-acts" id="pubZipActs" hidden>
+              <button type="button" id="pubZipDownload">保存到手机</button>
+              <button type="button" id="pubZipUse">直接拿去上传</button>
+            </div>
+          </div>
+          <div id="pubMyWrap" hidden>
+            <p class="pubup-msg ok" id="pubMyMsg" hidden></p>
+            <div id="pubMyList"></div>
+          </div>
+          <div id="pubUpAddWrap">
           <div id="pubUpLoginTip" hidden>
             <p class="pubup-msg ok">上传书籍要先登录，登录后就能传，传的书经站长审核通过后上站。</p>
             <button type="button" class="pubup-submit" id="pubUpGoLogin">去登录</button>
@@ -864,7 +909,7 @@
             <ul class="pubup-notes">
               <li>只收公版书（版权已过期）、自己编的书，或有明确授权可以公开的书；没授权的书不要传，审核不会通过。</li>
               <li>避免上传质量差的扫描件、不完整的电子书或只完成了一半的电子书草稿。</li>
-              <li>允许上传的格式：pdf、epub、txt、docx、mobi；一本最大 50 MB。</li>
+              <li>允许上传的格式：pdf、epub、txt、docx、mobi；一本最大 50 MB。超过的先去上面“压缩工具”压一下，压到 50 MB 以内再拿来上传。</li>
               <li>上传后先进待审核，站长通过后才上站，大家才能看到。</li>
             </ul>
             <div class="pubup-field"><label for="pubUpTitle">书名（必填）</label><input type="text" id="pubUpTitle" maxlength="80" placeholder="例如：聊斋志异" /></div>
@@ -874,6 +919,7 @@
             <button type="submit" class="pubup-submit" id="pubUpSubmit">提交审核</button>
             <p class="pubup-msg" id="pubUpMsg" hidden></p>
           </form>
+          </div>
         </div>
       </section>
 
@@ -1548,11 +1594,11 @@
               '<span id="shelfBtnText">' + (inShelf ? "已加入书架，点此移出" : "加入书架") + '</span>' +
               '<span aria-hidden="true">▾</span></button>' +
             '<div class="dl-row">' +
-              '<a class="dl-main" data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
+              '<a class="dl-main" data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
               '<button type="button" class="dl-menu-btn" id="dlMenuBtn" aria-label="更多下载选项" aria-expanded="false">⋮</button>' +
               '<div class="dl-menu" id="dlMenu" hidden>' +
-                '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
-                (fmt !== "pdf" ? '' : '<a href="' + esc(book.pdf) + '" data-native="1" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.file + '在浏览器打开 PDF</a>') +
+                '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
+                (fmt !== "pdf" ? '' : '<a href="' + esc(book.pdf) + '" data-native="1" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.file + '在浏览器打开 PDF</a>') +
                 '<a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + ICON.shield + '去来源网站（' + esc(book.sourceLabel) + '）</a>' +
               '</div>' +
             '</div>' +
@@ -2017,6 +2063,23 @@
         };
         return next();
       }
+      function loadJSZipOnly(){
+        var mirrors = ["gcore.jsdelivr.net", "testingcf.jsdelivr.net", "fastly.jsdelivr.net", "cdn.jsdelivr.net"];
+        var zipUrls = mirrors.map(function(h){ return "https://" + h + "/npm/jszip@3.10.1/dist/jszip.min.js"; });
+        zipUrls.push("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+        return loadScriptOnce(zipUrls, "JSZip");
+      }
+      window.__ziyouLoadJSZip = loadJSZipOnly;
+      /* 压缩包存的书（file_path 以 .zip 结尾）：解开还原成原格式字节 */
+      window.__ziyouUnzipBytes = function(buf){
+        return loadJSZipOnly().then(function(JSZip){
+          return JSZip.loadAsync(buf);
+        }).then(function(zip){
+          var names = Object.keys(zip.files).filter(function(n){ return !zip.files[n].dir; });
+          if (!names.length) throw new Error("empty zip");
+          return zip.files[names[0]].async("arraybuffer");
+        });
+      };
       function loadEpubLibs(){
         var mirrors = ["gcore.jsdelivr.net", "testingcf.jsdelivr.net", "fastly.jsdelivr.net", "cdn.jsdelivr.net"];
         var zipUrls = mirrors.map(function(h){ return "https://" + h + "/npm/jszip@3.10.1/dist/jszip.min.js"; });
@@ -2056,7 +2119,9 @@
         }
         return window.__fetchBytes(path, function(got, total){
           if (onPct && total) onPct(Math.min(99, Math.round(got / total * 100)));
-        }, { repo: book.repo }).then(function(x){ return x.buf; });
+        }, { repo: book.repo }).then(function(x){
+          return book.zipped ? window.__ziyouUnzipBytes(x.buf) : x.buf;
+        });
       }
       function openEpubReader(book, btn, opts){
         opts = opts || {};
@@ -2194,6 +2259,20 @@
          新页开不了就本页打开，返回键回详情。 */
       function openPdfNative(book, btn){
         var path = book.pdf || book.readUrl || "";
+        if (book.zipped){
+          var origZ = btn ? btn.innerHTML : "";
+          if (btn) btn.innerHTML = "正在准备…";
+          window.__fetchBytes(path).then(function(x){
+            return window.__ziyouUnzipBytes(x.buf);
+          }).then(function(buf){
+            if (btn) btn.innerHTML = origZ;
+            window.location = URL.createObjectURL(new Blob([buf], { type: "application/pdf" }));
+          }).catch(function(){
+            if (btn) btn.innerHTML = origZ;
+            alert("文件加载失败：网络没拉到这本书，换个网络重试，或点下载按钮存到设备看。");
+          });
+          return;
+        }
         var orig = btn ? btn.innerHTML : "";
         var setLabel = function(t){ if (btn) btn.innerHTML = t; };
         var fail = function(){
@@ -2450,11 +2529,20 @@
       function authRole(s){
         s = s || authSession();
         if (!s) return "guest";
-        if (authIsAdmin(s)) return "admin";
-        return authProfileRole === "premium" ? "premium" : "basic";
+        if (authIsAdmin(s)) return "admin"; /* 数据库里始建者仍存 admin，显示为始建者 */
+        return (authProfileRole === "manager" || authProfileRole === "premium") ? authProfileRole : "basic";
       }
-      function authRoleLabel(role){
-        return role === "admin" ? "管理员" : role === "premium" ? "高级账户" : "基本账户";
+      function authCanReview(s){
+        var r = authRole(s);
+        return r === "admin" || r === "manager";
+      }
+      function authRoleLabel(role, email){
+        if (role === "admin" || String(email || "").toLowerCase() === ADMIN_EMAIL) return "始建者";
+        return role === "manager" ? "管理者" : role === "premium" ? "高级账户" : "基本账户";
+      }
+      function authRoleClass(role, email){
+        if (role === "admin" || String(email || "").toLowerCase() === ADMIN_EMAIL) return "founder";
+        return role === "manager" ? "manager" : role === "premium" ? "premium" : "basic";
       }
       function authSyncProfile(){
         var s = authSession();
@@ -2521,7 +2609,7 @@
         var s = authSession();
         if (s && s.user.id){
           var role = authRole(s);
-          var limit = role === "admin" ? Infinity : role === "premium" ? DL_LIMIT_PREMIUM : DL_LIMIT_USER;
+          var limit = role === "admin" ? Infinity : (role === "premium" || role === "manager") ? DL_LIMIT_PREMIUM : DL_LIMIT_USER;
           return { user: true, id: s.user.id, limit: limit, role: role };
         }
         return { user: false, id: "", limit: DL_LIMIT_GUEST };
@@ -2609,7 +2697,7 @@
         document.getElementById("authUserWrap").hidden = !s || authEditing || authManaging || authReviewing;
         document.getElementById("authEditWrap").hidden = !s || !authEditing;
         document.getElementById("authAdminWrap").hidden = !s || !authManaging || !authIsAdmin(s);
-        document.getElementById("authReviewWrap").hidden = !s || !authReviewing || !authIsAdmin(s);
+        document.getElementById("authReviewWrap").hidden = !s || !authReviewing || !authCanReview(s);
         if (s){
           paintAvatarEl(document.getElementById("profileAvatar"), s);
           var effAvatar = authAvatarPending !== undefined ? (authAvatarPending || "") : authAvatarData(s);
@@ -2617,10 +2705,12 @@
           document.getElementById("authAvatarRemove").hidden = !effAvatar;
           document.getElementById("profileName").textContent = authNickname(s);
           var roleNow = authRole(s);
-          document.getElementById("profileBadge").textContent = authRoleLabel(roleNow);
+          var badgeEl = document.getElementById("profileBadge");
+          badgeEl.textContent = authRoleLabel(roleNow, s.user.email);
+          badgeEl.className = "profile-badge badge-" + authRoleClass(roleNow, s.user.email);
           document.getElementById("authAdminBtn").hidden = !authIsAdmin(s);
-          document.getElementById("authReviewBtn").hidden = !authIsAdmin(s);
-          document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + (roleNow === "admin" ? "不限" : roleNow === "premium" ? DL_LIMIT_PREMIUM : DL_LIMIT_USER);
+          document.getElementById("authReviewBtn").hidden = !authCanReview(s);
+          document.getElementById("profileDlNum").textContent = dlTodayCount() + "/" + (roleNow === "admin" ? "不限" : (roleNow === "premium" || roleNow === "manager") ? DL_LIMIT_PREMIUM : DL_LIMIT_USER);
           document.getElementById("authEditEmail").value = s.user.email;
           /* 昵称输入框只在进编辑页时填，免得选头像等重绘把刚打的字刷掉 */
         }
@@ -2901,29 +2991,44 @@
           main.appendChild(em);
           var whenEl = document.createElement("span"); whenEl.className = "admin-when";
           whenEl.textContent = when;
-          var roleEl = document.createElement("span"); roleEl.className = "admin-role";
-          roleEl.textContent = authRoleLabel(row.role);
+          var roleEl = document.createElement("span");
+          roleEl.className = "admin-role role-" + authRoleClass(row.role, row.email);
+          roleEl.textContent = authRoleLabel(row.role, row.email);
           div.appendChild(main); div.appendChild(whenEl); div.appendChild(roleEl);
-          if (row.role !== "admin"){
-            var btn = document.createElement("button");
-            btn.type = "button"; btn.className = "admin-act";
-            btn.textContent = row.role === "premium" ? "降回基本" : "升级高级";
-            btn.addEventListener("click", function(){
-              var s = authSession(); if (!s) return;
-              btn.disabled = true; btn.textContent = "处理中…";
-              var next = row.role === "premium" ? "basic" : "premium";
-              authFetch("/rest/v1/profiles?user_id=eq." + encodeURIComponent(row.user_id),
-                { role: next }, s.access_token, "PATCH",
-                { "Prefer": "return=representation" })
-                .then(function(r){
-                  if (r.ok){ authAdminLoad(); }
-                  else { btn.disabled = false; btn.textContent = row.role === "premium" ? "降回基本" : "升级高级"; authAdminMsgShow("改动没成功，检查一下网络再试。"); }
-                }).catch(function(){
-                  btn.disabled = false; btn.textContent = row.role === "premium" ? "降回基本" : "升级高级";
-                  authAdminMsgShow("连不上服务器，检查一下网络再试。");
-                });
+          var isFounderRow = String(row.email || "").toLowerCase() === ADMIN_EMAIL || row.role === "admin";
+          if (!isFounderRow){
+            var acts = [];
+            if (row.role === "manager"){
+              acts.push({ label: "取消管理者", next: "basic" });
+            } else {
+              acts.push({ label: row.role === "premium" ? "降回基本" : "升级高级", next: row.role === "premium" ? "basic" : "premium" });
+              acts.push({ label: "升级为管理者", next: "manager" });
+            }
+            acts.forEach(function(act){
+              var btn = document.createElement("button");
+              btn.type = "button"; btn.className = "admin-act";
+              btn.textContent = act.label;
+              btn.addEventListener("click", function(){
+                var s2 = authSession(); if (!s2) return;
+                btn.disabled = true; btn.textContent = "处理中…";
+                authFetch("/rest/v1/profiles?user_id=eq." + encodeURIComponent(row.user_id),
+                  { role: act.next }, s2.access_token, "PATCH",
+                  { "Prefer": "return=representation" })
+                  .then(function(r){
+                    if (r.ok && Array.isArray(r.data) && r.data.length){ authAdminLoad(); }
+                    else {
+                      btn.disabled = false; btn.textContent = act.label;
+                      authAdminMsgShow(act.next === "manager" || row.role === "manager"
+                        ? "改动没成功。可能是还没在 Supabase 跑管理者 SQL，跑完再试。"
+                        : "改动没成功，检查一下网络再试。");
+                    }
+                  }).catch(function(){
+                    btn.disabled = false; btn.textContent = act.label;
+                    authAdminMsgShow("连不上服务器，检查一下网络再试。");
+                  });
+              });
+              div.appendChild(btn);
             });
-            div.appendChild(btn);
           }
           box.appendChild(div);
         });
@@ -2988,18 +3093,65 @@
          首页加载时把已通过的合并进书目。没建表/桶时页面会提示。 ---------- */
       var PUBUP_BUCKET = "books-uploads";
       var pubUpFile = null;
+      var pubUpPrepared = null; /* 压缩工具拿过来的：{blob, name, size, ext, zipSize} */
       function pubUpMsg(text, ok){
         var m = document.getElementById("pubUpMsg");
         m.textContent = text || ""; m.hidden = !text;
         m.classList.toggle("ok", !!ok);
       }
+      var pubUpTab = "add";
+      function pubMyMsgShow(text, ok){
+        var m = document.getElementById("pubMyMsg");
+        m.textContent = text || ""; m.hidden = !text;
+        m.classList.toggle("ok", !!ok);
+      }
+      function pubMyLoad(){
+        var s = authSession();
+        var list = document.getElementById("pubMyList");
+        list.textContent = "";
+        if (!s){ pubMyMsgShow("登录后就能看到你传的书和审核状态。", true); return; }
+        pubMyMsgShow("正在读取…", true);
+        authFetch("/rest/v1/pending_books?select=id,title,author,format,size_bytes,status,created_at&user_id=eq." + encodeURIComponent(s.user.id) + "&order=created_at.desc",
+          null, s.access_token, "GET").then(function(r){
+          if (!r.ok || !Array.isArray(r.data)){ pubMyMsgShow("读不到你的上传，检查一下网络再试。"); return; }
+          if (!r.data.length){ pubMyMsgShow("你还没传过书。点上面“添加书籍”传一本试试。", true); return; }
+          pubMyMsgShow("");
+          var labels = { pending: "待审核", approved: "已通过", rejected: "已驳回" };
+          r.data.forEach(function(row){
+            var div = document.createElement("div"); div.className = "myup-row";
+            var t = document.createElement("div"); t.className = "mt";
+            t.textContent = (row.title || "未命名") + (row.author ? " · " + row.author : "");
+            var st = document.createElement("span");
+            st.className = "myup-status " + (labels[row.status] ? row.status : "pending");
+            st.textContent = labels[row.status] || row.status || "待审核";
+            t.appendChild(st);
+            var meta = document.createElement("div"); meta.className = "mm";
+            meta.textContent = String(row.format || "").toUpperCase()
+              + (row.size_bytes ? " · " + (row.size_bytes / 1048576).toFixed(1) + " MB" : "")
+              + " · " + String(row.created_at || "").slice(0, 16).replace("T", " ");
+            div.appendChild(t); div.appendChild(meta);
+            list.appendChild(div);
+          });
+        }).catch(function(){ pubMyMsgShow("连不上服务器，检查一下网络再试。"); });
+      }
       window.__pubUpPaint = function(){
         var s = authSession();
+        document.getElementById("pubUpTabAdd").setAttribute("aria-pressed", pubUpTab === "add" ? "true" : "false");
+        document.getElementById("pubUpTabZip").setAttribute("aria-pressed", pubUpTab === "zip" ? "true" : "false");
+        document.getElementById("pubUpTabMy").setAttribute("aria-pressed", pubUpTab === "my" ? "true" : "false");
+        document.getElementById("pubUpAddWrap").hidden = pubUpTab !== "add";
+        document.getElementById("pubZipWrap").hidden = pubUpTab !== "zip";
+        document.getElementById("pubMyWrap").hidden = pubUpTab !== "my";
         document.getElementById("pubUpLoginTip").hidden = !!s;
         document.getElementById("pubUpForm").hidden = !s;
+        if (pubUpTab === "my") pubMyLoad();
       };
+      document.getElementById("pubUpTabAdd").addEventListener("click", function(){ pubUpTab = "add"; window.__pubUpPaint(); });
+      document.getElementById("pubUpTabZip").addEventListener("click", function(){ pubUpTab = "zip"; window.__pubUpPaint(); });
+      document.getElementById("pubUpTabMy").addEventListener("click", function(){ pubUpTab = "my"; window.__pubUpPaint(); });
       function pubUpSetFile(f){
         pubUpFile = f || null;
+        pubUpPrepared = null;
         document.getElementById("pubUpFileName").textContent = f ? (f.name + "（" + (f.size / 1048576).toFixed(1) + " MB）") : "";
         if (f){
           var t = document.getElementById("pubUpTitle");
@@ -3027,45 +3179,167 @@
           var title = document.getElementById("pubUpTitle").value.trim();
           var author = document.getElementById("pubUpAuthor").value.trim();
           var desc = document.getElementById("pubUpDesc").value.trim();
-          if (!pubUpFile){ pubUpMsg("先选一本书的文件。"); return; }
-          var m = pubUpFile.name.toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)$/);
+          if (!pubUpFile && !pubUpPrepared){ pubUpMsg("先选一本书的文件。"); return; }
+          var upName = pubUpPrepared ? pubUpPrepared.name : pubUpFile.name;
+          var upSize = pubUpPrepared ? pubUpPrepared.size : pubUpFile.size;
+          var m = upName.toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)$/);
           if (!m){ pubUpMsg("只收 pdf、epub、txt、docx、mobi 格式。"); return; }
-          if (pubUpFile.size > 50 * 1048576){ pubUpMsg("这本书超过 50 MB，传不了。"); return; }
+          if (!pubUpPrepared && pubUpFile.size > 50 * 1048576){
+            pubUpMsg("这本书 " + (pubUpFile.size / 1048576).toFixed(1) + " MB，超过 50 MB 传不了。去上面“压缩工具”压一下，压到 50 MB 以内再拿来上传。");
+            return;
+          }
           if (!title){ pubUpMsg("书名要填。"); return; }
           if (!document.getElementById("pubUpRights").checked){ pubUpMsg("先勾上确认：公版、自编或有授权的书才能传。"); return; }
           var btn = document.getElementById("pubUpSubmit");
           btn.disabled = true; btn.textContent = "正在上传…";
           pubUpMsg("");
           var ext = m[1];
-          var path = s.user.id + "/" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + "." + ext;
+          var isZip = !!pubUpPrepared;
+          var path = s.user.id + "/" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + "." + (isZip ? "zip" : ext);
           var types = { pdf: "application/pdf", epub: "application/epub+zip", txt: "text/plain", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", mobi: "application/x-mobipocket-ebook" };
           fetch(AUTH_URL + "/storage/v1/object/" + PUBUP_BUCKET + "/" + path, {
             method: "POST",
-            headers: { "apikey": AUTH_KEY, "Authorization": "Bearer " + s.access_token, "Content-Type": types[ext] || "application/octet-stream" },
-            body: pubUpFile
+            headers: { "apikey": AUTH_KEY, "Authorization": "Bearer " + s.access_token, "Content-Type": isZip ? "application/zip" : (types[ext] || "application/octet-stream") },
+            body: isZip ? pubUpPrepared.blob : pubUpFile
           }).then(function(res){
             if (!res.ok) throw new Error("storage " + res.status);
             return authFetch("/rest/v1/pending_books", {
               user_id: s.user.id, email: s.user.email, title: title, author: author, descr: desc,
-              format: ext, file_path: path, file_name: pubUpFile.name, size_bytes: pubUpFile.size
+              format: ext, file_path: path, file_name: upName, size_bytes: upSize
             }, s.access_token, "POST", { "Prefer": "return=minimal" });
           }).then(function(r){
             if (!r.ok) throw new Error("table " + r.status);
             btn.disabled = false; btn.textContent = "提交审核";
+            pubUpPrepared = null;
             pubUpSetFile(null);
             document.getElementById("pubUpFile").value = "";
             document.getElementById("pubUpTitle").value = "";
             document.getElementById("pubUpAuthor").value = "";
             document.getElementById("pubUpDesc").value = "";
             document.getElementById("pubUpRights").checked = false;
-            pubUpMsg("上传成功，已进待审核。站长通过后这本书就会上站。", true);
+            pubUpMsg("上传成功，已进待审核。通过后这本书就会上站，在上面“我的上传”里能看状态。", true);
           }).catch(function(){
             btn.disabled = false; btn.textContent = "提交审核";
             pubUpMsg("上传没成功，检查一下网络再试。一直不行可能是站长还没开通待审核。");
           });
         });
       })();
-      /* 管理员待审核列表 */
+      /* 压缩工具：浏览器内压缩，压好可下载，也可直接拿去上传 */
+      (function(){
+        var zipFile = null, zipBlob = null;
+        function zipMsg(text, ok){
+          var mEl = document.getElementById("pubZipMsg");
+          mEl.textContent = text || ""; mEl.hidden = !text;
+          mEl.classList.toggle("ok", !!ok);
+        }
+        function mb(n){ return (n / 1048576).toFixed(1) + " MB"; }
+        function setZipFile(f){
+          zipFile = f || null; zipBlob = null;
+          document.getElementById("pubZipActs").hidden = true;
+          document.getElementById("pubZipFileName").textContent = f ? (f.name + "（" + mb(f.size) + "）") : "";
+          zipMsg("");
+        }
+        var drop = document.getElementById("pubZipDrop");
+        var input = document.getElementById("pubZipFile");
+        document.getElementById("pubZipBrowse").addEventListener("click", function(){ input.click(); });
+        drop.addEventListener("click", function(){ input.click(); });
+        drop.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); input.click(); } });
+        input.addEventListener("change", function(){ setZipFile(input.files && input.files[0]); });
+        ["dragenter","dragover"].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add("drag"); }); });
+        ["dragleave","drop"].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove("drag"); }); });
+        drop.addEventListener("drop", function(e){
+          var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) setZipFile(f);
+        });
+        document.getElementById("pubZipGo").addEventListener("click", function(){
+          if (!zipFile){ zipMsg("先选一本书的文件。"); return; }
+          if (!/\.(pdf|epub|txt|docx|mobi)$/i.test(zipFile.name)){ zipMsg("只收 pdf、epub、txt、docx、mobi 格式。"); return; }
+          if (zipFile.size > 200 * 1048576){ zipMsg("这本书 " + mb(zipFile.size) + " 太大了，手机浏览器压不动，传不了。"); return; }
+          var btn = document.getElementById("pubZipGo");
+          btn.disabled = true; btn.textContent = "正在压缩…";
+          zipMsg("");
+          document.getElementById("pubZipActs").hidden = true;
+          window.__ziyouLoadJSZip().then(function(JSZip){
+            var zip = new JSZip();
+            zip.file(zipFile.name, zipFile);
+            return zip.generateAsync(
+              { type: "blob", compression: "DEFLATE", compressionOptions: { level: 9 } },
+              function(meta){ btn.textContent = "正在压缩… " + Math.round(meta.percent) + "%"; }
+            );
+          }).then(function(blob){
+            zipBlob = blob;
+            btn.disabled = false; btn.textContent = "压缩";
+            var useBtn = document.getElementById("pubZipUse");
+            document.getElementById("pubZipActs").hidden = false;
+            if (blob.size > 50 * 1048576){
+              useBtn.disabled = true;
+              zipMsg("原大小 " + mb(zipFile.size) + " → 压缩后 " + mb(blob.size) + "，压完还是超过 50 MB，传不了。这类文件本身已经压过，基本压不动。");
+            } else if (blob.size >= zipFile.size){
+              useBtn.disabled = false;
+              zipMsg("原大小 " + mb(zipFile.size) + " → 压缩后 " + mb(blob.size) + "，没压小（这类文件本身已经压过）。原文件在 50 MB 以内的话，直接去“添加书籍”传原文件就行。", true);
+            } else {
+              useBtn.disabled = false;
+              zipMsg("原大小 " + mb(zipFile.size) + " → 压缩后 " + mb(blob.size) + "，压好了。点“直接拿去上传”就能传，审核通过后读者打开会自动还原成原格式。", true);
+            }
+          }).catch(function(){
+            btn.disabled = false; btn.textContent = "压缩";
+            zipMsg("压缩没成功，可能是网络没拉到压缩工具，或文件太大手机内存不够。换个网络再试。");
+          });
+        });
+        document.getElementById("pubZipDownload").addEventListener("click", function(){
+          if (!zipBlob || !zipFile) return;
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(zipBlob);
+          a.download = zipFile.name.replace(/\.[^.]+$/, "") + ".zip";
+          document.body.appendChild(a); a.click(); a.remove();
+        });
+        document.getElementById("pubZipUse").addEventListener("click", function(){
+          if (!zipBlob || !zipFile) return;
+          if (zipBlob.size > 50 * 1048576){ zipMsg("压完还是超过 50 MB，传不了。"); return; }
+          var ext = (zipFile.name.toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)$/) || [])[1] || "";
+          pubUpFile = null;
+          pubUpPrepared = { blob: zipBlob, name: zipFile.name, size: zipFile.size, ext: ext, zipSize: zipBlob.size };
+          document.getElementById("pubUpFileName").textContent =
+            zipFile.name + "（原 " + mb(zipFile.size) + " → 压缩后 " + mb(zipBlob.size) + "）";
+          var t = document.getElementById("pubUpTitle");
+          if (!t.value) t.value = zipFile.name.replace(/\.[^.]+$/, "");
+          pubUpTab = "add";
+          window.__pubUpPaint();
+          pubUpMsg("压缩包已带过来，填好书名、勾上确认，点“提交审核”就行。", true);
+        });
+      })();
+      /* 压缩包存的书：下载/打开时先解开还原原格式（限额闸在捕获阶段先跑） */
+      document.addEventListener("click", function(e){
+        var a = e.target.closest ? e.target.closest('a[data-zipped="1"]') : null;
+        if (!a) return;
+        e.preventDefault();
+        var orig = a.innerHTML;
+        a.innerHTML = "正在准备文件…";
+        var isDl = a.hasAttribute("download");
+        var dlName = a.getAttribute("download") || "book.pdf";
+        var mime = /\.epub$/i.test(dlName) ? "application/epub+zip"
+          : /\.txt$/i.test(dlName) ? "text/plain;charset=utf-8"
+          : /\.docx$/i.test(dlName) ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          : /\.mobi$/i.test(dlName) ? "application/x-mobipocket-ebook" : "application/pdf";
+        window.__fetchBytes(a.getAttribute("href")).then(function(x){
+          return window.__ziyouUnzipBytes(x.buf);
+        }).then(function(buf){
+          var url = URL.createObjectURL(new Blob([buf], { type: mime }));
+          a.innerHTML = orig;
+          if (isDl){
+            var l = document.createElement("a");
+            l.href = url; l.download = dlName;
+            document.body.appendChild(l); l.click(); l.remove();
+            if (window.__recordDownload) window.__recordDownload(a.getAttribute("data-book-id"));
+          } else {
+            window.location = url;
+          }
+        }).catch(function(){
+          a.innerHTML = orig;
+          alert("文件加载失败：网络没拉到这本书，换个网络重试。");
+        });
+      }, true);
+      /* 待审核列表（始建者+管理者） */
       function authReviewMsgShow(text, ok){
         var m = document.getElementById("authReviewMsg");
         m.textContent = text || ""; m.hidden = !text;
@@ -3086,7 +3360,7 @@
             var t = document.createElement("div"); t.className = "rt";
             t.textContent = row.title + (row.author ? " · " + row.author : "");
             var meta = document.createElement("div"); meta.className = "rm";
-            meta.textContent = String(row.format || "").toUpperCase() + " · " + (row.size_bytes ? (row.size_bytes / 1048576).toFixed(1) + " MB" : "") +
+            meta.textContent = String(row.format || "").toUpperCase() + (/\.zip$/i.test(row.file_path || "") ? "（压缩包，查看文件下载后解开看）" : "") + " · " + (row.size_bytes ? (row.size_bytes / 1048576).toFixed(1) + " MB" : "") +
               " · " + (row.email || "") + " · " + String(row.created_at || "").slice(0, 16).replace("T", " ");
             if (row.descr){ var d = document.createElement("div"); d.className = "rm"; d.textContent = row.descr; div.appendChild(t); div.appendChild(meta); div.appendChild(d); }
             else { div.appendChild(t); div.appendChild(meta); }
@@ -3121,7 +3395,7 @@
         }).catch(function(){ authReviewMsgShow("连不上服务器，检查一下网络再试。"); });
       }
       document.getElementById("authReviewBtn").addEventListener("click", function(){
-        if (!authIsAdmin()) return;
+        if (!authCanReview()) return;
         authReviewing = true; authManaging = false; authEditing = false; paintAuth(); authReviewLoad();
       });
       document.getElementById("authReviewBack").addEventListener("click", function(){
@@ -3145,7 +3419,8 @@
               desc: row.descr || "", source: "读者上传，经站长审核",
               pdf: AUTH_URL + "/storage/v1/object/public/" + PUBUP_BUCKET + "/" + row.file_path,
               pdfName: row.file_name || (row.title + "." + row.format),
-              format: row.format, sourceUrl: location.href, sourceLabel: "自由档案",
+              format: row.format, zipped: /\.zip$/i.test(row.file_path || ""),
+              sourceUrl: location.href, sourceLabel: "自由档案",
               keywords: (row.title || "") + " " + (row.author || "")
             });
             added = true;
@@ -3902,7 +4177,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230b" defer></script>
+<script src="upload.js?v=20261230c" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
