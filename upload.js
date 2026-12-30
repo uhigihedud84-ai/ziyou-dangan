@@ -2486,8 +2486,14 @@
     }).then(function () { if (btn) btn.disabled = false; });
   });
 
-  /* 详情页：你上传的书才显示删除按钮 */
+  /* 详情页：换封面/删除只给始建者/管理者，普通用户和未登录隐藏 */
   function addDetailDelete() {
+    var can = !!(window.__ziyouCanManageBooks && window.__ziyouCanManageBooks());
+    if (!can) {
+      var old = detailView.querySelector(".detail-manage");
+      if (old) old.remove();
+      return;
+    }
     var id = location.hash ? decodeURIComponent(location.hash.slice(1)) : "";
     if (!id || id.indexOf("up-") !== 0 || detailView.hidden) return;
     if (detailView.querySelector(".detail-del")) return;
@@ -2502,6 +2508,7 @@
     wrap.appendChild(coverBtn2); wrap.appendChild(btn);
     detailView.appendChild(wrap);
   }
+  window.__ziyouDetailManageRefresh = addDetailDelete;
   new MutationObserver(addDetailDelete).observe(detailView, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
   window.addEventListener("hashchange", function () { setTimeout(addDetailDelete, 50); });
 

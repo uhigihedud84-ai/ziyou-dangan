@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261231b" />
+    <link rel="stylesheet" href="upload.css?v=20261231c" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -2682,6 +2682,8 @@
         return r === "admin" || r === "manager";
       }
       function authCanManageUsers(s){ return authCanReview(s); }
+      /* 详情页换封面/删除按钮只给始建者/管理者（upload.js 据此显隐） */
+      window.__ziyouCanManageBooks = function(){ return authCanReview(); };
       function authRoleLabel(role, email){
         if (role === "admin" || String(email || "").toLowerCase() === ADMIN_EMAIL) return "始建者";
         return role === "manager" ? "管理者" : role === "premium" ? "高级账户" : "基本账户";
@@ -2892,6 +2894,8 @@
       });
       window.addEventListener("focus", function(){ refreshAdminBadges(false); });
       function paintAuth(){
+        /* 角色同步/登录状态变了，详情页管理按钮跟着显隐 */
+        if (window.__ziyouDetailManageRefresh) window.__ziyouDetailManageRefresh();
         authMask.classList.toggle("open", authOpen);
         authCard.classList.toggle("open", authOpen);
         authCard.setAttribute("aria-hidden", authOpen ? "false" : "true");
@@ -4573,7 +4577,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261231b" defer></script>
+<script src="upload.js?v=20261231c" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
