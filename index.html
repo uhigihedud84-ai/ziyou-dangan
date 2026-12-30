@@ -1334,9 +1334,9 @@
           return homeRandomRank[a.id] - homeRandomRank[b.id];
         });
       }
-      /* 加载更多分页：先显示60本，点一次多60本。搜索/筛选/类别变了回到60，
+      /* 加载更多分页：先显示50本，点一次多50本。搜索/筛选/类别变了回到50，
          书目后台合并、从详情返回不重置已展开的批数，滚动恢复不受影响。 */
-      var PAGE_SIZE = 60;
+      var PAGE_SIZE = 50;
       function makePager(grid, wrapId, onShown){
         var wrap = document.getElementById(wrapId);
         var list = [], shown = 0;
