@@ -802,12 +802,16 @@
       paras = String(text || "").split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     }
     var out = [];
-    for (var i = 0; i < paras.length && i < 40; i++) {
-      var t = paras[i];
+    for (var i = 0; i < paras.length && i < 90; i++) {
+      var t = paras[i].replace(/^(内容简介|书籍介绍|简介|摘要)[:：]\s*/, "");
       if (/^(书名|标题|作者|著者|编者|译者|出版社|出版|版权|isbn|issn|目录|contents)\b/i.test(t)) continue;
-      if (/^第.{1,12}[章节回卷篇部]\s*$/.test(t) || /^(序言|前言|引言|后记|附录)\s*$/.test(t)) continue;
+      if (/^\(?anonymous\)?$/i.test(t) || /^(佚名|无名氏|匿名|未知作者)$/.test(t)) continue;
+      if (/^[A-Za-z]{1,4}\d{1,5}$/.test(t)) continue;   /* LX147 这类编号行 */
+      if (/^第.{1,12}[章节回卷篇部]\s*$/.test(t) || /^(序言|前言|引言|后记|附录|目录)\s*$/.test(t)) continue;
+      if (/\.{3,}\s*\d+$/.test(t) || /…{2,}\s*\d+$/.test(t)) continue;  /* 目录点线页码 */
       if (/https?:\/\//i.test(t) && t.length < 160) continue;
-      if (t.length < 60) continue;              /* 短行多半是标题/目录，不当介绍 */
+      if (t.length < 35 && !/[。！？.!?]$/.test(t)) continue;  /* 短行多半是标题/目录 */
+      if (t.length < 20) continue;
       out.push(t);
       if (out.join("").length >= 320) break;
     }
@@ -834,8 +838,8 @@
   function docxMeta(file) {
     return loadJsZipMulti().then(function(JSZip){ return JSZip.loadAsync(file); }).then(function(zip){
       var core = zip.file("docProps/core.xml");
-      if (!core) return { title: "", author: "", desc: "" };
-      return core.async("string").then(function(xml){
+      var coreP = !core ? Promise.resolve({ title: "", author: "", desc: "" })
+        : core.async("string").then(function(xml){
         var doc = new DOMParser().parseFromString(xml, "application/xml");
         function val(local){
           var els = doc.getElementsByTagName("*");
@@ -845,6 +849,20 @@
         }
         return { title: cleanMeta(val("title")), author: cleanMeta(val("creator"), true),
                  desc: cleanDesc(val("description") || val("comments") || val("subject")) };
+        });
+      return coreP.then(function(meta){
+        if (meta.desc) return meta;
+        var docF = zip.file("word/document.xml");
+        if (!docF) return meta;
+        return docF.async("string").then(function(xml){
+          var paras = xml.split(/<w:p[ >]/).map(function(chunk){
+            var ts = [], m, re = /<w:t[^>]*>([^<]*)<\/w:t>/g;
+            while ((m = re.exec(chunk))) ts.push(m[1]);
+            return ts.join("");
+          }).filter(Boolean);
+          meta.desc = txtDescFromText(paras.join("\n\n"));
+          return meta;
+        }).catch(function(){ return meta; });
       });
     }).catch(function(){ return { title: "", author: "", desc: "" }; });
   }
@@ -911,23 +929,33 @@
       Math.floor(Math.random() * 1296).toString(36);
   }
   function guessTitle(name) {
+    var fm = filenameMeta(name);
+    if (fm.title) return fm.title;
     var t = String(name || "").replace(/\.(pdf|epub|txt|docx|mobi)$/i, "");
     t = t.replace(/^[0-9０-９]+[\s._\-、．]*/, "");   /* 去掉 1hongloumeng 这类数字前缀 */
+    t = t.replace(/^[A-Za-z]{1,4}\d{1,5}[_\-\s]+/, "");  /* LX147_ 这类编号前缀 */
+    t = t.replace(/[_\-\s]*(阅读版|扫描版|文字版|完整版|精校版|校对版)$/, "");
     t = t.replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
     return t || String(name || "").replace(/\.(pdf|epub|txt|docx|mobi)$/i, "");
   }
 
   /* ---------- 自动识别作者/书名（选文件后预填，用户可改） ---------- */
   var META_JUNK = /microsoft|word|excel|powerpoint|adobe|acrobat|pdfcreator|pdf creator|wps|scanner|scan|canon|epson|hp |administrator|admin|unknown|untitled|未命名|无标题|default|user|owner|creator|producer| calibre|sigil|kindle|amazon/i;
+  /* (anonymous)/佚名/无名 这类等于没识别，绝不能当书名作者，更不能拿去判重 */
+  function isJunkMeta(s) {
+    var t = String(s || "").toLowerCase().replace(/[\s\u3000()（）\[\]【】"'“”‘’《》·・.,，。:：;；\-—_~～/\\|]/g, "");
+    return !t || /^(anonymous|anon|unknown|unknownauthor|authorunknown|noauthor|untitled|none|null|佚名|无名|无名氏|匿名|未知|未知作者|作者未知|作者不详|不详|无作者|未命名|无标题)$/.test(t);
+  }
   function cleanMeta(s, isAuthor) {
     s = String(s || "").replace(/\s+/g, " ").trim();
     s = s.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
-    if (!s || s.length > (isAuthor ? 40 : 60)) return "";
+    s = s.replace(/^[（(\[【]+|[）)\]】]+$/g, "").trim();
+    if (!s || isJunkMeta(s) || s.length > (isAuthor ? 40 : 60)) return "";
     if (/�/.test(s) || META_JUNK.test(s)) return "";
     if (/^[\d\s._\-]+$/.test(s) || /@/.test(s) || /https?:/i.test(s)) return "";
     if (isAuthor) {
       s = s.replace(/\s*(著|编著|编|主编|译|等著|等编)$/, "").trim();
-      if (s.length < 2) return "";
+      if (s.length < 2 || /^[A-Za-z]{1,4}\d{1,5}$/.test(s)) return "";
     } else {
       s = s.replace(/\.(pdf|epub|txt|docx|mobi)$/i, "").trim();
       if (s.length < 2) return "";
@@ -942,7 +970,15 @@
          .replace(/[（(]\s*(19|20)\d{2}\s*[）)]/g, " ")
          .replace(/[（(][^）)]*(第.+版|修订版|增订版|影印本|扫描版)[^）)]*[）)]/g, " ")
          .replace(/\s+/g, " ").trim();
+    /* 编号前缀 LX147_、版本后缀 _阅读版 不是书名也不是作者 */
+    t = t.replace(/^[A-Za-z]{1,4}\d{1,5}[_\-\s]+/, "")
+         .replace(/[_\-\s]*(阅读版|扫描版|文字版|完整版|精校版|校对版)$/, "").trim();
     var m;
+    /* 引号里的就是书名：LX147_“意表之外”_阅读版 → 意表之外 */
+    if ((m = t.match(/[“"']([^”"']{2,60})[”"']/)) && cleanMeta(m[1])) {
+      var rest = t.replace(m[0], " ").replace(/[_\-\s]+/g, " ").trim();
+      return { title: cleanMeta(m[1]), author: cleanMeta(rest, true) };
+    }
     /* 作者《书名》 / 《书名》作者 / 《书名》- 作者 */
     if ((m = t.match(/^(.{2,20}?)\s*《([^》]{2,60})》\s*$/))) {
       return { title: cleanMeta(m[2]), author: cleanMeta(m[1], true) };
@@ -972,21 +1008,32 @@
     /* 作者_书名 / 作者：书名 */
     if ((m = t.match(/^(.{2,20}?)[_：:]\s*(.{2,60})$/))) {
       var a3 = cleanMeta(m[1], true);
-      if (a3 && !/\s/.test(a3)) return { title: cleanMeta(m[2]), author: a3 };
+      if (a3 && a3.length <= 6 && !/\s/.test(a3) &&
+          !/^(上|中|下)?(册|卷|部|篇|集|版)/.test(m[2]))
+        return { title: cleanMeta(m[2]), author: a3 };
     }
     /* 纯《书名》 */
     if ((m = t.match(/^《([^》]{2,60})》$/))) return { title: cleanMeta(m[1]), author: "" };
+    /* 纯中文文件名就是书名（新时代的放债法）；拼音/编号文件名不认，让内容识别补 */
+    var plain = t.replace(/[_]+/g, " ").trim();
+    if (/[\u4e00-\u9fff]/.test(plain) && plain.length >= 2 && plain.length <= 60 &&
+        !/^[A-Za-z0-9\s._\-]+$/.test(plain)) {
+      return { title: cleanMeta(plain), author: "" };
+    }
     return { title: "", author: "" };
   }
   function epubMeta(file) {
+    var zipRef = null, opfPath = "";
     return loadJsZip().then(function (JSZip) {
       return JSZip.loadAsync(file);   /* 懒解压，只读 container+OPF，不解全包 */
     }).then(function (zip) {
+      zipRef = zip;
       var c = zip.file("META-INF/container.xml");
       if (!c) throw new Error("no container");
       return c.async("string").then(function (xml) {
         var m = xml.match(/full-path="([^"]+)"/);
         if (!m || !zip.file(m[1])) throw new Error("no opf");
+        opfPath = m[1];
         return zip.file(m[1]).async("string");
       });
     }).then(function (opf) {
@@ -1008,8 +1055,37 @@
           if (cv && creators.indexOf(cv) < 0) creators.push(cv);
         }
       }
-      return { title: cleanMeta(first("title")), author: creators.slice(0, 3).join("、"),
+      var meta = { title: cleanMeta(first("title")), author: creators.slice(0, 3).join("、"),
                desc: cleanDesc(first("description")) };
+      if (meta.desc || !zipRef) return meta;
+      /* OPF 没简介就读正文前几章真实开头，不编造 */
+      var base = opfPath.indexOf("/") >= 0 ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
+      var hrefs = [], hm, hre = /<item[^>]+href="([^"]+\.(?:x?html?|xml))"[^>]*>/gi;
+      while ((hm = hre.exec(opf)) && hrefs.length < 12) {
+        if (/cover|nav|toc|titlepage|copyright/i.test(hm[1])) continue;
+        var href = hm[1].split("#")[0];
+        try { href = decodeURIComponent(href); } catch (e) {}
+        hrefs.push(href.charAt(0) === "/" ? href.slice(1) : base + href);
+      }
+      var chain = Promise.resolve("");
+      hrefs.slice(0, 6).forEach(function (path) {
+        chain = chain.then(function (acc) {
+          if (acc.length >= 600) return acc;
+          var f = zipRef.file(path);
+          if (!f) return acc;
+          return f.async("string").then(function (html) {
+            var text = html.replace(/<script[\s\S]*?<\/script>/gi, " ")
+              .replace(/<style[\s\S]*?<\/style>/gi, " ")
+              .replace(/<\/p>|<br\s*\/?>|<\/div>|<\/h[1-6]>/gi, "\n\n")
+              .replace(/<[^>]+>/g, " ");
+            return acc + "\n\n" + text;
+          }).catch(function () { return acc; });
+        });
+      });
+      return chain.then(function (text) {
+        meta.desc = txtDescFromText(text);
+        return meta;
+      });
     }).catch(function () { return { title: "", author: "", desc: "" }; });
   }
   function pdfBytesToText(bytes) {
@@ -1082,7 +1158,7 @@
       var done = function (v) { URL.revokeObjectURL(url); return v; };
       return pdfjs.getDocument({ url: url, rangeChunkSize: 1024 * 1024, disableAutoFetch: true }).promise
         .then(function (doc) {
-          var pages = Math.min(3, doc.numPages), lines = [];
+          var pages = Math.min(5, doc.numPages), lines = [];
           var chain = Promise.resolve();
           for (var pi = 1; pi <= pages; pi++) (function (pn) {
             chain = chain.then(function () {
@@ -1111,10 +1187,16 @@
               if (/出版社|出版|印刷|发行|目录|序言|前言|ISBN|定价|版权/.test(ln.t)) return;
               if (ln.h > best) { best = ln.h; title = cleanMeta(ln.t); }
             });
-            return done({ title: title, author: author });
+            /* 介绍取前几页真实正文开头：拼行成段，跳过书名/作者/出版信息行 */
+            var body = lines.filter(function (ln) {
+              return ln.t !== title && ln.t !== author &&
+                !/出版社|出版|印刷|发行|ISBN|定价|版权|目录/.test(ln.t) &&
+                !/^\(?anonymous\)?$/i.test(ln.t);
+            }).map(function (ln) { return ln.t; }).join("\n");
+            return done({ title: title, author: author, desc: txtDescFromText(body) });
           });
-        }).catch(function () { return done({ title: "", author: "" }); });
-    }).catch(function () { return { title: "", author: "" }; });
+        }).catch(function () { return done({ title: "", author: "", desc: "" }); });
+    }).catch(function () { return { title: "", author: "", desc: "" }; });
   }
   function fileFormat(file) {
     var m = String(file.name || "").toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)$/);
@@ -1148,10 +1230,18 @@
     var m = String(b.pdfName || b.pdf || b.readUrl || "").toLowerCase().match(/\.(pdf|epub|txt|docx|mobi)(\.b64)?$/);
     return m ? m[1] : "";
   }
-  function bookKey(title, fmt) { return normTitle(title) + "|" + (fmt || ""); }
+  /* 垃圾书名（anonymous/佚名/空）没有判重资格：返回空键，
+     不同文件绝不能因为都叫 anonymous 就被误判同名跳过 */
+  function bookKey(title, fmt) {
+    if (isJunkMeta(title) || !normTitle(title)) return "";
+    return normTitle(title) + "|" + (fmt || "");
+  }
   function existingKeys() {
     var keys = {};
-    if (Z) Z.BOOKS.forEach(function (b) { if (b) keys[bookKey(b.title, entryFormat(b))] = 1; });
+    if (Z) Z.BOOKS.forEach(function (b) {
+      var k = b && bookKey(b.title, entryFormat(b));
+      if (k) keys[k] = 1;
+    });
     return keys;
   }
   function detectMeta(file) {
@@ -1161,10 +1251,16 @@
     var p = fmtM === "epub" ? epubMeta(file) : fmtM === "txt" ? txtMeta(file)
           : fmtM === "docx" ? docxMeta(file) : fmtM === "mobi" ? mobiMeta(file) : pdfMeta(file);
     return p.then(function (meta) {
-      var out = { title: meta.title || fromName.title, author: meta.author || fromName.author, desc: meta.desc || "" };
-      if (fmtM === "pdf" && (!out.title || !out.author)) {
+      /* 文件名识别优先：文件名里有明确书名就不让内容元数据盖掉
+         （内容常是 (anonymous) 这类垃圾）；作者文件名没有再用内容补 */
+      var out = { title: fromName.title || cleanMeta(meta.title),
+                  author: fromName.author || cleanMeta(meta.author, true),
+                  desc: meta.desc || "" };
+      if (fmtM === "pdf" && (!out.title || !out.author || !out.desc)) {
         return pdfFirstPagesMeta(file).then(function (fm) {
-          return { title: out.title || fm.title, author: out.author || fm.author, desc: out.desc };
+          return { title: out.title || cleanMeta(fm.title),
+                   author: out.author || cleanMeta(fm.author, true),
+                   desc: out.desc || fm.desc || "" };
         });
       }
       return out;
@@ -1181,12 +1277,15 @@
     while (metaRunning < 1 && metaQueue.length && !uploadActive) {
       (function (job) {
         metaRunning++;
-        Promise.race([detectMeta(job.file), new Promise(function(r){setTimeout(function(){r({});},6000);})]).then(function (meta) {
+        Promise.race([detectMeta(job.file), new Promise(function(r){setTimeout(function(){r({});},9000);})]).then(function (meta) {
           /* 只预填：用户已改过的不覆盖 */
-          if (meta.title && (!job.titleEl.value.trim() || job.titleEl.value === job.guess)) {
+          if (isJunkMeta(job.titleEl.value)) job.titleEl.value = job.guess;
+          if (meta.title && !isJunkMeta(meta.title) &&
+              (!job.titleEl.value.trim() || job.titleEl.value === job.guess)) {
             job.titleEl.value = meta.title.slice(0, 60);
           }
-          if (meta.author && !job.authorEl.value.trim()) {
+          if (isJunkMeta(job.authorEl.value)) job.authorEl.value = "";
+          if (meta.author && !isJunkMeta(meta.author) && !job.authorEl.value.trim()) {
             job.authorEl.value = meta.author.slice(0, 40);
           }
           /* 自动介绍只预填空框，用户改过/删掉的不覆盖 */
@@ -1433,14 +1532,14 @@
     return booksP.then(function (res) {
       var list = res.list, sha = res.sha;
       var titles = {}, ids = {};
-      list.forEach(function (b) { if (b) { titles[bookKey(b.title, entryFormat(b))] = 1; ids[b.id] = 1; } });
-      if (Z) Z.BOOKS.forEach(function (b) { if (b && b.id && b.id.indexOf("up-") !== 0) titles[bookKey(b.title, entryFormat(b))] = 1; });
+      list.forEach(function (b) { if (b) { var bk = bookKey(b.title, entryFormat(b)); if (bk) titles[bk] = 1; ids[b.id] = 1; } });
+      if (Z) Z.BOOKS.forEach(function (b) { var bk2 = b && b.id && b.id.indexOf("up-") !== 0 && bookKey(b.title, entryFormat(b)); if (bk2) titles[bk2] = 1; });
       var added = [], skipped = [];
       entries.forEach(function (entry) {
         if (ids[entry.id]) { added.push(entry); return; }
         var k = bookKey(entry.title, entryFormat(entry));
-        if (titles[k]) { skipped.push(entry); return; }
-        titles[k] = 1;
+        if (k && titles[k]) { skipped.push(entry); return; }
+        if (k) titles[k] = 1;
         list.push(entry);
         added.push(entry);
       });
@@ -1486,7 +1585,7 @@
       var list = res.list, sha = res.sha;
       if (list.some(function (b) { return b.id === entry.id; })) return;
       var ek = bookKey(entry.title, entryFormat(entry));
-      if (list.some(function (b) { return bookKey(b.title, entryFormat(b)) === ek; })) {
+      if (ek && list.some(function (b) { return bookKey(b.title, entryFormat(b)) === ek; })) {
         throw new Error("站里已经有同名同格式的《" + entry.title + "》了，不用重复传。");
       }
       list.push(entry);
@@ -2111,6 +2210,11 @@
     batchItems.forEach(function (item) {
       if (item.state === "done") { if (!opts.queue) skippedCount++; return; }
       var title = item.titleEl.value.trim();
+      if (item.file && isJunkMeta(title)) {   /* 识别成 anonymous 就回退文件名 */
+        title = guessTitle(item.file.name);
+        item.titleEl.value = title;
+      }
+      if (isJunkMeta(item.authorEl.value)) item.authorEl.value = "";
       if (!item.file || item.file.size > MAX_MB * 1024 * 1024) {
         item.state = "skipped";
         setItemStatus(item, "超过 " + MAX_MB + " MB，跳过（先压缩再传）", "err");
@@ -2122,13 +2226,13 @@
         countSkip(item); return;
       }
       var key = bookKey(title, fileFormat(item.file));
-      if (seen[key] || existKeys[key]) {
+      if (key && (seen[key] || existKeys[key])) {
         item.state = "skipped";
         setItemStatus(item, "站里已经有同名同格式书，跳过", "err");
         if (!opts.queue || !item._qCounted) skippedDup++;
         countSkip(item); return;
       }
-      seen[key] = 1;
+      if (key) seen[key] = 1;
       if (item._qCounted) { item._qCounted = 0; skippedCount--; }
       item.state = "wait";
       item.entry = null;
@@ -2225,12 +2329,14 @@
 
     var file = files[0];
     var title = $("upTitle").value.trim();
+    if (isJunkMeta(title)) { title = guessTitle(file.name); $("upTitle").value = title; }
     var author = $("upAuthor").value.trim();
+    if (isJunkMeta(author)) { author = ""; $("upAuthor").value = ""; }
     var desc = $("upDesc").value.trim();
     if (!title || !author) return setStatus("书名和作者都要填。", "err");
     if (file.size > MAX_MB * 1024 * 1024) return setStatus("文件超过 " + MAX_MB + " MB，先压缩一下再传。", "err");
     var singleKey = bookKey(title, fileFormat(file));
-    if (Z && Z.BOOKS.some(function (b) { return bookKey(b.title, entryFormat(b)) === singleKey; })) {
+    if (singleKey && Z && Z.BOOKS.some(function (b) { return bookKey(b.title, entryFormat(b)) === singleKey; })) {
       return setStatus("站里已经有同名同格式的《" + title + "》了，不用重复传。", "err");
     }
 
