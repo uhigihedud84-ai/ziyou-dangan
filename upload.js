@@ -1441,6 +1441,11 @@
   var MAX_BATCH = 20;
   var zipFiles = null;   /* 导入压缩包当前批解出的书，优先于 upFile；选普通文件时清掉 */
   var zipQueue = null;   /* 压缩包自动下一批队列：保留 zip 对象按批提取，不整包解出占内存 */
+  var zipPacks = null;   /* 多个压缩包依次导入：{files, idx, ok, skipped, failed, token, cat} */
+  function packPrefix() {
+    return (zipPacks && zipPacks.files.length > 1)
+      ? "第 " + (zipPacks.idx + 1) + "/" + zipPacks.files.length + " 包：" : "";
+  }
   var batchItems = [];   /* {file, titleEl, authorEl, stEl, barEl, retryBtn, state, entry, error} */
   var batchRunning = false;
   var catalogueRetryEntry = null;   /* 单本文件已传、只差书目时记住条目，重试不重传文件 */
@@ -1545,7 +1550,7 @@
   }
   $("upFile").addEventListener("change", function () {
     if (batchRunning) { setStatus("正在上传，等传完再选文件。", "err"); return; }
-    zipFiles = null; zipQueue = null; syncUploadMode();
+    zipFiles = null; zipQueue = null; zipPacks = null; syncUploadMode();
   });
 
   /* ---------- 导入压缩包：排队分批自动传，每批 20 本传完自动下一批 ---------- */
@@ -1580,13 +1585,13 @@
     }
     return step();
   }
-  function importZip(zipFile) {
+  function importZip(zipFile, auto) {
     if (batchRunning || submitBtn.disabled) { setStatus("正在上传，等传完再导入压缩包。", "err"); return; }
     if (zipFile.size > MAX_ZIP_MB * 1024 * 1024) {
       setStatus("压缩包超过 " + MAX_ZIP_MB + " MB，手机解不动，分成几个小包再导。", "err"); return;
     }
     var btn = $("upZipBtn"); if (btn) btn.disabled = true;
-    setStatus("正在解开压缩包…", "");
+    setStatus(packPrefix() + "正在解开压缩包…", "");
     loadJsZipMulti().then(function (JSZip) { return JSZip.loadAsync(zipFile); }).then(function (zip) {
       var names = Object.keys(zip.files).sort();
       var books = [], skipped = 0, nested = 0;
@@ -1621,23 +1626,41 @@
         if (q.huge) notes.push("有 " + q.huge + " 本超过 " + MAX_MB + " MB 太大了，会跳过");
         if (nested) notes.push("包里还有 " + nested + " 个压缩包，没解（要先自己解开）");
         if (skipped) notes.push("跳过了 " + skipped + " 个不是书的文件");
-        setStatus("已从压缩包导入 " + q.total + " 本" +
+        setStatus(packPrefix() + "已从压缩包导入 " + q.total + " 本" +
           (q.total > MAX_BATCH ? "，分 " + zipTotalBatches() + " 批自动传，不用再导包" : "") +
           "。检查书名后勾选确认，点开始上传，别关页面别锁屏。" +
           (notes.length ? "（" + notes.join("；") + "）" : ""), notes.length ? "err" : "");
         var box = $("upBatchBox");
         if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (auto && zipPacks) submitZipQueue(zipPacks.token, zipPacks.cat);
       });
     }).catch(function (err) {
-      setStatus(err && err.message ? err.message : "压缩包解不开，换个包试试。", "err");
+      var msg = err && err.message ? err.message : "压缩包解不开，换个包试试。";
+      if (auto && zipPacks && zipPacks.idx + 1 < zipPacks.files.length) {
+        zipPacks.idx++;
+        setStatus(packPrefix() + "上一包没导成（" + msg + "），接着导这一包…", "err");
+        importZip(zipPacks.files[zipPacks.idx], true);
+      } else {
+        setStatus(packPrefix() + msg, "err");
+        if (auto) zipPacks = null;
+      }
     }).then(function () { if (btn) btn.disabled = false; });
   }
   if ($("upZipBtn") && $("upZip")) {
     $("upZipBtn").addEventListener("click", function () { $("upZip").click(); });
     $("upZip").addEventListener("change", function () {
-      var f = $("upZip").files && $("upZip").files[0];
+      var files = Array.prototype.slice.call($("upZip").files || []);
       $("upZip").value = "";   /* 清掉，同个包能再选一次 */
-      if (f) importZip(f);
+      if (!files.length) return;
+      var ok = files.filter(function (f) { return f.size <= MAX_ZIP_MB * 1024 * 1024; });
+      var big = files.length - ok.length;
+      if (!ok.length) {
+        setStatus("选的压缩包都超过 " + MAX_ZIP_MB + " MB，手机解不动，分成几个小包再导。", "err");
+        return;
+      }
+      zipPacks = { files: ok, idx: 0, ok: 0, skipped: 0, failed: 0, token: "", cat: "" };
+      if (big) setStatus("有 " + big + " 个包超过 " + MAX_ZIP_MB + " MB 先跳过，剩下 " + ok.length + " 个依次导。", "err");
+      importZip(ok[0], false);
     });
   }
   if ($("upZipStop")) {
@@ -1652,7 +1675,7 @@
   function zipProgressText(live) {
     var q = zipQueue;
     var processed = typeof live === "number" ? live : q.ok + q.skipped + q.failed;
-    return "压缩包自动传：第 " + q.batchNo + "/" + zipTotalBatches() + " 批，已处理 " +
+    return packPrefix() + "压缩包自动传：第 " + q.batchNo + "/" + zipTotalBatches() + " 批，已处理 " +
       processed + "/" + q.total + " 本（成功 " + q.ok + " 本），别关页面别锁屏…";
   }
   /* 等当前批识别完再传：识别队列一次一本、上传时暂停，
@@ -1668,6 +1691,7 @@
     });
   }
   function submitZipQueue(token, cat) {
+    if (zipPacks) { zipPacks.token = token; zipPacks.cat = cat; }
     var q = zipQueue;
     q.running = true; q.stopped = false;
     batchRunning = true;
@@ -1703,8 +1727,19 @@
         setStatus("已停止：成功 " + q.ok + " 本，跳过 " + q.skipped + " 本，失败 " + q.failed +
           " 本，还剩 " + remain + " 本没传。再点开始会接着传。" + failNote, "err");
         submitBtn.textContent = "接着传剩下的 " + remain + " 本";
+      } else if (zipPacks && zipPacks.idx + 1 < zipPacks.files.length) {
+        zipPacks.ok += q.ok; zipPacks.skipped += q.skipped; zipPacks.failed += q.failed;
+        zipPacks.idx++;
+        zipQueue = null; zipFiles = null;
+        setStatus(packPrefix() + "上一包传完了，接着导这一包，别关页面别锁屏…", "");
+        importZip(zipPacks.files[zipPacks.idx], true);
       } else {
-        var resultText = "压缩包全部传完：成功 " + q.ok + " 本，跳过 " + q.skipped +
+        var packNote = (zipPacks && zipPacks.files.length > 1)
+          ? zipPacks.files.length + " 个压缩包全部传完：共成功 " + (zipPacks.ok + q.ok) +
+            " 本，跳过 " + (zipPacks.skipped + q.skipped) + " 本，失败 " + (zipPacks.failed + q.failed) + " 本。\n"
+          : "";
+        zipPacks = null;
+        var resultText = packNote + "压缩包全部传完：成功 " + q.ok + " 本，跳过 " + q.skipped +
           " 本（其中同名同格式 " + (q.skippedDup || 0) + " 本），失败 " + q.failed + " 本。" +
           (q.failedItems.length ? "\n" + q.failedItems.map(function (i) {
             return "《" + i.titleEl.value.trim() + "》：" + (i.error || "上传失败");
@@ -1745,7 +1780,7 @@
           finish(err && err.message ? err.message : "下一批解不开。");
         });
       }
-      if (q.batchNo > 1 && (metaQueue.length || metaRunning)) {
+      if ((q.batchNo > 1 || (zipPacks && zipPacks.idx > 0)) && (metaQueue.length || metaRunning)) {
         phase = " 正在识别这一批的书名作者介绍…";
         setStatus(zipProgressText() + phase, "");
         return waitMetaIdle().then(function () {

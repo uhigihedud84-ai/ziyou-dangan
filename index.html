@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230n" />
+    <link rel="stylesheet" href="upload.css?v=20261231a" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -326,6 +326,11 @@
       .cover img{width:100%;height:100%;object-fit:cover;display:block}
       /* 自制封面为内嵌 SVG：viewBox 等比缩放 + textLength 锁定字宽，书名永不溢出封面 */
       .cover svg{width:100%;height:100%;display:block}
+      .load-more{display:flex;align-items:center;gap:14px;margin:26px 0 6px}
+      .load-more::before,.load-more::after{content:"";flex:1;border-top:1px solid var(--line)}
+      .load-more button{background:none;border:0;color:#2f7fd0;font-size:15px;cursor:pointer;padding:10px 4px;min-height:44px;white-space:nowrap}
+      .load-more button:hover{text-decoration:underline}
+      .load-more[hidden]{display:none}
       .empty{padding:38px 14px;font-size:14px;text-align:center;color:var(--muted)}
       .empty button{margin-top:12px;border:1px solid var(--line);background:var(--surface);color:var(--teal-dark);border-radius:10px;padding:10px 20px;font-size:14.5px;cursor:pointer;min-height:42px}
 
@@ -760,6 +765,7 @@
           <span class="explore">探索书籍 <button type="button" id="exploreBtn">自由推荐！</button></span>
         </div>
         <div class="grid" id="grid"></div>
+        <div class="load-more" id="loadMore" hidden><button type="button">加载更多 ↓</button></div>
         <div class="empty" id="empty" hidden>
           <p id="emptyText">没有找到这本书。换个书名或作者试试。</p>
           <button type="button" id="clearBtn">清除搜索，看全部书目</button>
@@ -774,6 +780,7 @@
           <button type="button" id="libTabMine" aria-pressed="false">我上传的书</button>
         </div>
         <div class="grid" id="libGrid"></div>
+        <div class="load-more" id="libLoadMore" hidden><button type="button">加载更多 ↓</button></div>
         <div class="empty" id="libEmpty" hidden><p id="libEmptyText"></p></div>
       </section>
 
@@ -796,6 +803,7 @@
           <button type="button" class="cat-back" id="catBack">‹ 返回所有类别</button>
           <div class="lib-head"><h2 id="catBooksTitle"></h2></div>
           <div class="grid" id="catGrid"></div>
+          <div class="load-more" id="catLoadMore" hidden><button type="button">加载更多 ↓</button></div>
         </div>
       </section>
 
@@ -846,8 +854,8 @@
               <label for="upFile">PDF / EPUB / TXT / DOCX / MOBI 文件（可多选，每本最大 200 MB，一次最多 20 本）</label>
               <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub,text/plain,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/x-mobipocket-ebook,.mobi" multiple />
               <p class="hint">书多的话也可以把书压缩成一个包一次导入：
-              <button type="button" class="up-zip-btn" id="upZipBtn">导入压缩包（.zip）</button>
-              <input type="file" id="upZip" accept="application/zip,.zip" hidden /></p>
+              <button type="button" class="up-zip-btn" id="upZipBtn">导入压缩包（.zip，可多选）</button>
+              <input type="file" id="upZip" accept="application/zip,.zip" multiple hidden /></p>
             </div>
             <div class="up-field" id="upBatchBox" hidden>
               <label>批量上传清单（书名已按文件名填好，可以改；作者可不填）</label>
@@ -1326,44 +1334,53 @@
           return homeRandomRank[a.id] - homeRandomRank[b.id];
         });
       }
+      /* 加载更多分页：先显示60本，点一次多60本。搜索/筛选/类别变了回到60，
+         书目后台合并、从详情返回不重置已展开的批数，滚动恢复不受影响。 */
+      var PAGE_SIZE = 60;
+      function makePager(grid, wrapId, onShown){
+        var wrap = document.getElementById(wrapId);
+        var list = [], shown = 0;
+        function paint(){ if (wrap) wrap.hidden = shown >= list.length; }
+        function appendTo(n){
+          n = Math.min(n, list.length);
+          if (n <= shown){ paint(); return; }
+          var tmp = document.createElement("div");
+          tmp.innerHTML = list.slice(shown, n).map(function(b, i){ return cardHTML(b, shown + i); }).join("");
+          bindCards(tmp);
+          while (tmp.firstChild) grid.appendChild(tmp.firstChild);
+          shown = n; paint();
+          if (onShown) onShown(shown);
+        }
+        if (wrap) wrap.querySelector("button").addEventListener("click", function(){ appendTo(shown + PAGE_SIZE); });
+        return {
+          set: function(l, keep){ list = l; shown = 0; grid.innerHTML = ""; appendTo(keep || PAGE_SIZE); },
+          shownCount: function(){ return shown; },
+          expandToIndex: function(idx){ if (idx >= shown) appendTo(idx + PAGE_SIZE); }
+        };
+      }
+      var homePager = null, homeListSig = null, homeFound = [];
       function renderList(){
         refreshFilterOptions();
         var found = BOOKS.filter(matches);
         if (!state.shelfOnly && !state.q.trim() && state.cat === "all" && !filtersActive())
           found = homeRandomOrder(found);
+        homeFound = found;
         recTitle.textContent = state.shelfOnly ? "我的书架" : ((state.q.trim() || filtersActive()) ? "搜索结果" : (state.cat !== "all" ? CAT_LABEL[state.cat] : "个人推荐"));
         emptyEl.hidden = found.length > 0;
         emptyText.textContent = state.shelfOnly
           ? "书架还是空的。点开一本书，点「加入书架」就能放进来。"
           : (filtersActive() ? "没有符合筛选的书。放宽一点筛选试试。" : "没有找到这本书。换个书名或作者试试。");
-        /* 先渲染首屏 30 本秒显，其余空闲时分批补上，刷新不白屏等整页 */
-        var token = (renderList._token = (renderList._token || 0) + 1);
-        var first = found.slice(0, 30);
-        gridEl.innerHTML = first.map(function(b, i){ return cardHTML(b, i); }).join("");
-        bindCards(gridEl);
-        var rest = found.slice(30), pos = 0;
-        var appendChunk = function(){
-          if (token !== renderList._token || pos >= rest.length) return false;
-          var chunk = rest.slice(pos, pos + 30);
-          var tmp = document.createElement("div");
-          tmp.innerHTML = chunk.map(function(b, i){ return cardHTML(b, 30 + pos + i); }).join("");
-          bindCards(tmp);
-          while (tmp.firstChild) gridEl.appendChild(tmp.firstChild);
-          pos += chunk.length;
-          return pos < rest.length;
-        };
-        var schedule = function(){
-          var step = function(){ if (appendChunk()) schedule(); };
-          if (window.requestIdleCallback) requestIdleCallback(step, { timeout: 800 });
-          else setTimeout(step, 50);
-        };
-        /* 返回首页恢复滚动前，把还没分批补上的书一次补齐，
-           列表高度够了才不会把滚动位置钳到上面 */
+        if (!homePager) homePager = makePager(gridEl, "loadMore");
+        var sig = [state.q, state.cat, state.shelfOnly, state.exact, state.yearFrom, state.yearTo, state.lang, state.format, state.content].join("|");
+        var keep = (sig === homeListSig) ? Math.max(PAGE_SIZE, homePager.shownCount()) : PAGE_SIZE;
+        homeListSig = sig;
+        homePager.set(found, keep);
+        /* 返回恢复滚动：点过的书还没展开就先展开到它那批，位置才够得着 */
         renderList._flush = function(){
-          if (token !== renderList._token) return;
-          while (appendChunk()) {}
+          if (!viewAnchor.home) return;
+          for (var i = 0; i < homeFound.length; i++)
+            if (homeFound[i].id === viewAnchor.home){ homePager.expandToIndex(i); break; }
         };
-        if (rest.length) schedule();
       }
       function bindCards(root){
         var nodes = root.querySelectorAll(".card");
@@ -4146,7 +4163,7 @@
           return { group: g, subs: subs };
         });
       }
-      var catSel = null;
+      var catSel = null, catPager = null, catShown = {};
       function renderCats(){
         var q = (document.getElementById("catSearch").value || "").trim();
         var groups = catGroupsData();
@@ -4171,9 +4188,9 @@
         document.getElementById("catListBox").hidden = true;
         document.getElementById("catBooksBox").hidden = false;
         document.getElementById("catBooksTitle").textContent = name + "（" + books.length + " 本）";
-        var grid = document.getElementById("catGrid");
-        grid.innerHTML = books.map(cardHTML).join("");
-        bindCards(grid);
+        if (!catPager) catPager = makePager(document.getElementById("catGrid"), "catLoadMore",
+          function(n){ if (catSel) catShown[catSel] = n; });
+        catPager.set(books, catShown[name] || PAGE_SIZE);
         window.scrollTo(0, 0);
       }
       document.getElementById("catSearch").addEventListener("input", renderCats);
@@ -4299,7 +4316,7 @@
       });
 
       /* 我的图书馆：书架 + 我上传的书 */
-      var libTab = "shelf";
+      var libTab = "shelf", libPager = null, libShown = {};
       function isMine(b){
         return /^up-/.test(b.id || "") && /^(pdf|epub|txt|docx|mobi)\/up-[a-z0-9]+\.(pdf|epub|txt|docx|mobi|b64)$/.test(b.pdf || "");
       }
@@ -4309,10 +4326,10 @@
         var list = libTab === "shelf"
           ? BOOKS.filter(function(b){ return shelf[b.id]; })
           : BOOKS.filter(isMine).slice().reverse();
-        var grid = document.getElementById("libGrid");
         var empty = document.getElementById("libEmpty");
-        grid.innerHTML = list.map(cardHTML).join("");
-        bindCards(grid);
+        if (!libPager) libPager = makePager(document.getElementById("libGrid"), "libLoadMore",
+          function(n){ libShown[libTab] = n; });
+        libPager.set(list, libShown[libTab] || PAGE_SIZE);
         empty.hidden = list.length > 0;
         document.getElementById("libEmptyText").textContent = libTab === "shelf"
           ? "书架还是空的。点开一本书，点「加入书架」就能放进来。"
@@ -4520,7 +4537,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230n" defer></script>
+<script src="upload.js?v=20261231a" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
