@@ -96,16 +96,34 @@
     return null;
   }
   function writeBooksCache(list, etag) {
+    /* 书目已13MB，localStorage存不下（旧版直接放弃缓存，每次刷新全量重下）。
+       改存 Cache Storage（配额大得多），刷新先用它立刻出全书目+封面，
+       网络回来再合并最新。localStorage只记etag和条数。 */
     try {
-      var raw = JSON.stringify({ etag: etag || "", list: list, ts: Date.now() });
-      /* localStorage 约 5MB 上限，书目太大了就不缓存，免得挤掉令牌/书架 */
-      if (raw.length > 4000000) { localStorage.removeItem(BOOKS_CACHE_KEY); return; }
-      localStorage.setItem(BOOKS_CACHE_KEY, raw);
+      localStorage.setItem(BOOKS_CACHE_KEY, JSON.stringify({ etag: etag || "", n: list.length, ts: Date.now() }));
     } catch (e) {}
+    if (window.caches) {
+      try {
+        caches.open("ziyou-books-v1").then(function (c) {
+          return c.put("books-cache.json", new Response(JSON.stringify(list),
+            { headers: { "Content-Type": "application/json" } }));
+        }).catch(function () {});
+      } catch (e) {}
+    }
+  }
+  function readBooksCacheStorage() {
+    if (!window.caches) return Promise.resolve(null);
+    return caches.open("ziyou-books-v1").then(function (c) {
+      return c.match("books-cache.json");
+    }).then(function (r) {
+      return r ? r.json() : null;
+    }).then(function (list) {
+      return Array.isArray(list) && list.length ? list : null;
+    }).catch(function () { return null; });
   }
   /* 用上次缓存的书目+ETag 起步：刷新后条件请求命中 304 就不用重下整份书目 */
   var bootCache = readBooksCache();
-  var catCache = { etag: (bootCache && bootCache.etag) || "", list: bootCache ? bootCache.list : null };
+  var catCache = { etag: (bootCache && bootCache.etag) || "", list: (bootCache && bootCache.list) || null };
   function fetchCatalogue() {
     /* 书目必须拉到最新：GitHub API 是权威源（提交完立刻有），但未登录限额
        60次/小时很容易撞满、国内直连还可能卡住，所以给它 6 秒超时；
@@ -132,7 +150,35 @@
       if (savedTok) headers["Authorization"] = "Bearer " + savedTok;
     } catch (e) {}
     if (catCache.etag && catCache.list) headers["If-None-Match"] = catCache.etag;
-    return timedJson(api, 6000, headers)
+    /* 先拉本站 books.json（走浏览器HTTP缓存，没变就304/直接用缓存，
+       不再每次刷新先等GitHub API再下13MB）；拉到先显示，
+       再后台问API有没有更新的（刚上传的书Pages还没部署时靠它补）。 */
+    var pagesFirst = fetch("books.json", {}).then(function (r) {
+      if (!r.ok) throw new Error("pages " + r.status);
+      return r.json();
+    }).then(function (list) {
+      if (!Array.isArray(list) || !list.length) throw new Error("pages empty");
+      if (!catCache.list || list.length >= catCache.list.length) {
+        catCache.list = list; writeBooksCache(list, catCache.etag);
+      }
+      /* 后台新鲜度核对：API条数更多/首尾不同才合并，不打扰当前显示 */
+      timedJson(api, 8000, headers).then(function (r) {
+        if (r.status === 304 || !r.ok) return null;
+        var et = r.headers.get("ETag");
+        return r.json().then(function (fresh) {
+          if (Array.isArray(fresh) && fresh.length &&
+              (fresh.length !== list.length ||
+               (fresh[fresh.length - 1] || {}).id !== (list[list.length - 1] || {}).id)) {
+            catCache.list = fresh; catCache.etag = et || "";
+            writeBooksCache(fresh, catCache.etag);
+            applyServerList(fresh);
+          }
+        });
+      }).catch(function () {});
+      return list;
+    });
+    return pagesFirst.catch(function () {
+      return timedJson(api, 6000, headers)
       .then(function (r) {
         if (r.status === 304 && catCache.list) return catCache.list;
         if (!r.ok) throw new Error("api " + r.status);
@@ -204,6 +250,7 @@
           });
       })
       .then(function (list) { return Array.isArray(list) ? list : []; });
+    });
   }
   function invalidateCatalogue() { catCache.etag = ""; }
   /* 服务器书目 + 本机待同步记录 合并，并清理已同步的记录 */
@@ -212,9 +259,10 @@
     serverList.forEach(function (b) { if (b && b.id) serverIds[b.id] = 1; });
     var added = o.added.filter(function (b) { return !serverIds[b.id]; });
     var deleted = o.deleted.filter(function (id) { return serverIds[id]; });
-    var covers = {};
+    var covers = {}, srvById = {};
+    serverList.forEach(function (b) { if (b && b.id) srvById[b.id] = b; });
     Object.keys(o.covers).forEach(function (id) {
-      var srv = serverList.filter(function (b) { return b && b.id === id; })[0];
+      var srv = srvById[id];
       if (srv && srv.coverImg !== o.covers[id]) covers[id] = o.covers[id];
       else if (!srv && added.some(function (b) { return b.id === id; })) covers[id] = o.covers[id];
     });
@@ -244,10 +292,10 @@
             Z.BOOKS.splice(i, 1); changed = true;
           }
         }
-        var have = {};
-        Z.BOOKS.forEach(function (b) { have[b.id] = 1; });
+        var have = {}, byId = {};
+        Z.BOOKS.forEach(function (b) { have[b.id] = 1; byId[b.id] = b; });
         extra.forEach(function (b) {
-          var cur = Z.BOOKS.filter(function (x) { return x.id === b.id; })[0];
+          var cur = byId[b.id];
           if (cur && b.coverImg && cur.coverImg !== b.coverImg) { cur.coverImg = b.coverImg; changed = true; }
         });
         var fresh = extra.filter(function (b) { return b && b.id && !have[b.id]; });
@@ -280,6 +328,14 @@
      以前缓存只用来发304，刷新要等API/镜像回来才出上传书，慢网像书丢了。 */
   if (catCache.list && catCache.list.length) {
     try { applyServerList(catCache.list.slice()); } catch (e) {}
+  } else {
+    /* Cache Storage 里的上次全书目：刷新立刻出全书+封面，不等网络 */
+    readBooksCacheStorage().then(function (list) {
+      if (list && !catCache.list) {
+        catCache.list = list;
+        try { applyServerList(list.slice()); } catch (e) {}
+      }
+    });
   }
   loadExtraBooks();
   /* 回到页面/切回标签时再核对一次最新书目 */
@@ -543,23 +599,52 @@
       setTimeout(function () { reject(new Error("timeout")); }, 9000);
     });
   }
+  /* 封面选页：很多PDF第一页是空白页，拿它做封面就是白图（站里464本）。
+     前4页逐页渲染算墨迹占比，挑第一页够有内容的；全空白就不用封面图。 */
+  function renderPageCover(doc, pageNo) {
+    return doc.getPage(pageNo).then(function (page) {
+      var vp = page.getViewport({ scale: 1 });
+      var scale = 320 / vp.width;
+      var view = page.getViewport({ scale: scale });
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.round(view.width); canvas.height = Math.round(view.height);
+      var ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return page.render({ canvasContext: ctx, viewport: view }).promise.then(function () {
+        var ink = 0, total = 0;
+        try {
+          var d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          for (var i = 0; i < d.length; i += 16) {
+            total++;
+            if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) ink++;
+          }
+        } catch (e) {}
+        var out = canvas.toDataURL("image/webp", 0.75);
+        if (out.indexOf("data:image/webp") !== 0) out = canvas.toDataURL("image/jpeg", 0.72);
+        return { cover: out, inkRatio: total ? ink / total : 0 };
+      });
+    });
+  }
+  function pickCover(doc) {
+    var pages = doc.numPages, best = null;
+    var step = function (n) {
+      if (n > Math.min(4, pages)) return Promise.resolve(best);
+      return renderPageCover(doc, n).then(function (r) {
+        if (!best || r.inkRatio > best.inkRatio) best = r;
+        if (r.inkRatio > 0.02) return r;
+        return step(n + 1);
+      }).catch(function () { return best; });
+    };
+    return step(1).then(function (r) {
+      return { pages: pages, cover: (r && r.inkRatio > 0.003) ? r.cover : "" };
+    });
+  }
   function coverAndPages(buf) {
     return loadPdfJs().then(function (pdfjs) {
       return pdfjs.getDocument({ data: buf.slice(0) }).promise.then(function (doc) {
-        var pages = doc.numPages;
-        return doc.getPage(1).then(function (page) {
-          var vp = page.getViewport({ scale: 1 });
-          var scale = 320 / vp.width;
-          var view = page.getViewport({ scale: scale });
-          var canvas = document.createElement("canvas");
-          canvas.width = Math.round(view.width); canvas.height = Math.round(view.height);
-          return page.render({ canvasContext: canvas.getContext("2d"), viewport: view }).promise.then(function () {
-            /* WebP 封面约为 JPEG 一半体积，books.json 更小、以后每次保存都更快 */
-            var out = canvas.toDataURL("image/webp", 0.75);
-            if (out.indexOf("data:image/webp") !== 0) out = canvas.toDataURL("image/jpeg", 0.72);
-            if (doc.destroy) doc.destroy();
-            return { pages: pages, cover: out };
-          });
+        return pickCover(doc).then(function (r) {
+          if (doc.destroy) doc.destroy();
+          return r;
         });
       });
     }).catch(function () { return { pages: 0, cover: "" }; });
@@ -808,19 +893,10 @@
       var url = URL.createObjectURL(file);
       return pdfjs.getDocument({ url: url, rangeChunkSize: 1024 * 1024, disableAutoFetch: true }).promise
         .then(function (doc) {
-          var pages = doc.numPages;
-          return doc.getPage(1).then(function (page) {
-            var vp = page.getViewport({ scale: 1 });
-            var view = page.getViewport({ scale: 320 / vp.width });
-            var canvas = document.createElement("canvas");
-            canvas.width = Math.round(view.width); canvas.height = Math.round(view.height);
-            return page.render({ canvasContext: canvas.getContext("2d"), viewport: view }).promise.then(function () {
-              var out = canvas.toDataURL("image/webp", 0.75);
-              if (out.indexOf("data:image/webp") !== 0) out = canvas.toDataURL("image/jpeg", 0.72);
-              if (doc.destroy) doc.destroy();
-              URL.revokeObjectURL(url);
-              return { pages: pages, cover: out };
-            });
+          return pickCover(doc).then(function (r) {
+            if (doc.destroy) doc.destroy();
+            URL.revokeObjectURL(url);
+            return r;
           });
         }).catch(function (e) { URL.revokeObjectURL(url); throw e; });
     }).catch(function () { return { pages: 0, cover: "" }; });
@@ -1316,8 +1392,15 @@
           cat: cat,
           rights: cat === "self" ? "自编公开" : "公版",
           rightsClass: cat === "self" ? "r-self" : "r-pub",
-          year: new Date().getFullYear() + "年",
-          lang: "中文",
+          year: (function () {
+            var ms = String(title || "").match(/(1[5-9]\d\d|20[0-2]\d)/g);
+            if (ms) for (var yi = 0; yi < ms.length; yi++) {
+              var yy = parseInt(ms[yi], 10);
+              if (yy >= 1500 && yy <= 2024) return yy + "年";
+            }
+            return cat === "self" ? new Date().getFullYear() + "年" : "";
+          })(),
+          lang: /[\u4e00-\u9fff]/.test(title || "") ? "中文" : "英文",
           format: fmt,
           pages: fmt === "pdf" ? (cp.pages ? cp.pages + "页" : "页数未知") : "电子书",
           size: fmtSize(file.size),

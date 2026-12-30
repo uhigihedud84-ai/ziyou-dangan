@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261231c" />
+    <link rel="stylesheet" href="upload.css?v=20261231d" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1197,7 +1197,9 @@
       }
 
       function coverHTML(book, idx){
-        if (book.coverImg){
+        /* 空白页封面：464本PDF第一页是空白页，封面图只有约1.1KB且几乎全白，
+           显示出来就是白图。太小的封面图按没封面处理，退回文字封面。 */
+        if (book.coverImg && String(book.coverImg).length > 1400){
           /* 首屏封面立即解码，其余懒加载，刷新不卡在整页封面解码上 */
           var eager = idx != null && idx < 12;
           var src = /^data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+$/.test(book.coverImg) ? book.coverImg : esc(book.coverImg);
@@ -1211,6 +1213,26 @@
         var fs = {2:56, 3:48, 4:40, 5:33, 6:28}[Math.min(6, Math.max(2, mainTitle.length))];
         var tw = Math.min(164, mainTitle.length * fs * 1.04);
         var titleText = function(y, fill){
+          /* 长书名（英文书常见）分行排，不再挤成一条细线 */
+          if (mainTitle.length > 12){
+            var words = mainTitle.split(/\s+/), lines = [], cur = "";
+            if (words.length < 3){ /* 中文长书名按字切 */
+              for (var ci = 0; ci < mainTitle.length; ci += 7) lines.push(mainTitle.slice(ci, ci + 7));
+            } else {
+              words.forEach(function(w){
+                if ((cur + " " + w).trim().length > 16 && cur){ lines.push(cur); cur = w; }
+                else cur = (cur + " " + w).trim();
+              });
+              if (cur) lines.push(cur);
+            }
+            lines = lines.slice(0, 6);
+            var lfs = lines.length <= 3 ? 21 : 17, lh = lfs + 7;
+            var y0 = y - (lines.length - 1) * lh / 2;
+            return lines.map(function(ln, li){
+              return '<text x="100" y="' + (y0 + li * lh).toFixed(1) + '" text-anchor="middle" font-family="' + serif +
+                '" font-size="' + lfs + '" font-weight="900" fill="' + fill + '">' + esc(ln) + '</text>';
+            }).join("");
+          }
           return '<text x="100" y="' + y + '" text-anchor="middle" font-family="' + serif + '" font-size="' + fs +
             '" font-weight="900" fill="' + fill + '" textLength="' + tw.toFixed(1) + '" lengthAdjust="spacingAndGlyphs">' +
             esc(mainTitle) + '</text>';
@@ -1249,13 +1271,36 @@
           coverHTML(book, idx) + '</button>';
       }
 
+      /* 年份纠正：上传时把年份写成了上传当年（1506本全是2026年）。
+         公版书先从书名里找真实年份（报刊/史料书名常带），找不到就不显示，
+         不再拿2026糊弄。自编书保留原年份。 */
       function bookYear(book){
         var m = String(book.year || "").match(/(\d{4})/);
-        return m ? parseInt(m[1], 10) : null;
+        var y = m ? parseInt(m[1], 10) : null;
+        if (book.cat === "self") return y;
+        if (y && y < 2025) return y;
+        var t = String(book.title || "");
+        var ms = t.match(/(1[5-9]\d\d|20[0-2]\d)/g);
+        if (ms){
+          for (var i = 0; i < ms.length; i++){
+            var yy = parseInt(ms[i], 10);
+            if (yy >= 1500 && yy <= 2024) return yy;
+          }
+        }
+        return null;
+      }
+      function bookYearLabel(book){
+        var y = bookYear(book);
+        return y ? y + "年" : "";
       }
       function bookLang(book){
-        if (book.lang) return book.lang;
-        return /[\u4e00-\u9fff]/.test(book.title || "") ? "中文" : "英文";
+        /* 语言纠正：上传时全写中文，英文书也标中文。按书名文字判断。 */
+        var t = String(book.title || "");
+        var cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length;
+        var latin = (t.match(/[A-Za-z]/g) || []).length;
+        if (latin > cjk * 2 && latin >= 4) return "英文";
+        if (cjk > 0) return "中文";
+        return book.lang || "中文";
       }
       function bookFormat(book){
         if (book.format) return String(book.format).toLowerCase();
@@ -1688,7 +1733,7 @@
 
           '<div class="d-cover">' + coverHTML(book) + '</div>' +
           '<h2 class="d-title">' + esc(book.title) + '</h2>' +
-          '<p class="d-author"><button type="button" id="authorLink">' + esc(book.author) + '</button> <span class="yr">· ' + esc(book.year) + '</span></p>' +
+          '<p class="d-author"><button type="button" id="authorLink">' + esc(book.author) + '</button>' + (bookYearLabel(book) ? ' <span class="yr">· ' + esc(bookYearLabel(book)) + '</span>' : '') + '</p>' +
 
           '<div class="d-actions">' +
             (isEpub
@@ -1727,8 +1772,8 @@
             '<div class="tags">' +
               '<span class="tag rights ' + book.rightsClass + '">' + esc(book.rights) + '</span>' +
               '<span class="tag">' + esc(CAT_LABEL[book.cat]) + '</span>' +
-              '<span class="tag">' + esc(book.lang) + '</span>' +
-              '<span class="tag">' + esc(book.year) + '</span>' +
+              '<span class="tag">' + esc(bookLang(book)) + '</span>' +
+              (bookYearLabel(book) ? '<span class="tag">' + esc(bookYearLabel(book)) + '</span>' : '') +
             '</div>' +
             '<div class="intro"><p>' + esc(book.desc) + '</p>' +
             '<p class="src-line">来源：' + esc(book.source) + '。点上方「在线阅读」去来源网站读全文，或点下方下载按钮把文件下载到设备。</p></div>' +
@@ -1740,8 +1785,8 @@
             '<tr><th>作者</th><td>' + esc(book.author) + '</td></tr>' +
             '<tr><th>分类</th><td>' + esc(CAT_LABEL[book.cat]) + '</td></tr>' +
             '<tr><th>权利性质</th><td>' + esc(book.rights) + '</td></tr>' +
-            '<tr><th>年份</th><td>' + esc(book.year) + '</td></tr>' +
-            '<tr><th>语言</th><td>' + esc(book.lang) + '</td></tr>' +
+            '<tr><th>年份</th><td>' + esc(bookYearLabel(book) || "未知") + '</td></tr>' +
+            '<tr><th>语言</th><td>' + esc(bookLang(book)) + '</td></tr>' +
             '<tr><th>格式</th><td>' + fmtLabel + ' · ' + esc(book.pages) + ' · ' + esc(book.size) + '</td></tr>' +
             '<tr><th>来源</th><td>' + esc(book.source) + '<br><a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + esc(book.sourceLabel) + ' ↗</a></td></tr>' +
             '</table>' +
@@ -1941,7 +1986,7 @@
             var stall = null, done = false;
             var arm = function(){
               if (stall) clearTimeout(stall);
-              stall = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 12000);
+              stall = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 9000);
             };
             arm();
             fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function(r){
@@ -1964,6 +2009,9 @@
                 return out.buffer;
               });
             }).then(function(buf){
+              /* 内容校验：镜像有时回200但正文是几字节的错误提示（jsDelivr对docx就这样），
+                 不校验就会拿垃圾文件去打开、阅读器白屏。校验不过算这条路失败，换下一条。 */
+              if (opts.validate && !opts.validate(buf)) throw new Error("bad content");
               done = true; if (stall) clearTimeout(stall);
               resolve({ buf: buf, url: url });
             }, function(e){
@@ -1992,9 +2040,11 @@
             };
             /* 先只开本站+statically 两路：多路同时下大文件在慢网下互相抢带宽，
                反而谁都下不完。4 秒还没进展再加路，失败也自动补路（见上面 catch）。 */
-            launch(0); launch(1);
-            setTimeout(function(){ if (!settled && state.best === 0 && started < sources.length) launch(started); }, 4000);
-            setTimeout(function(){ if (!settled && started < sources.length) launch(started); }, 10000);
+            /* 只先开第一路：两路同时下整本书在慢网下互相抢带宽、谁都下不完。
+               第一路4秒还没下到256KB再加第二路，10秒还慢再加，20秒全开。 */
+            launch(0);
+            setTimeout(function(){ if (!settled && state.best < 262144 && started < sources.length) launch(started); }, 4000);
+            setTimeout(function(){ if (!settled && state.best < 1048576 && started < sources.length) launch(started); }, 10000);
             setTimeout(function(){ if (!settled) { while (started < sources.length) launch(started); } }, 20000);
             setTimeout(function(){
               if (!settled){ settled = true; ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} }); reject(new Error("timeout")); }
@@ -2196,6 +2246,15 @@
         epubUrls.push("https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.93/epub.min.js");
         return Promise.all([loadScriptOnce(zipUrls, "JSZip"), loadScriptOnce(epubUrls, "ePub")]);
       }
+      function validBookBytes(fmt){
+        return function(buf){
+          if (!buf || buf.byteLength < 100) return false;
+          var u = new Uint8Array(buf, 0, Math.min(64, buf.byteLength));
+          if (fmt === "pdf") return u[0] === 0x25 && u[1] === 0x50 && u[2] === 0x44 && u[3] === 0x46; /* %PDF */
+          if (fmt === "epub" || fmt === "docx") return u[0] === 0x50 && u[1] === 0x4B; /* PK zip */
+          return true;
+        };
+      }
       /* 把一本 EPUB 的文件拉齐成 ArrayBuffer：直存/分片/旧存三条路 */
       function fetchEpubBytes(book, onPct){
         var path = book.pdf || book.readUrl || "";
@@ -2227,7 +2286,7 @@
         }
         return window.__fetchBytes(path, function(got, total){
           if (onPct && total) onPct(Math.min(99, Math.round(got / total * 100)));
-        }, { repo: book.repo }).then(function(x){
+        }, { repo: book.repo, validate: book.zipped ? validBookBytes("epub") : validBookBytes(bookFormat(book)) }).then(function(x){
           return book.zipped ? window.__ziyouUnzipBytes(x.buf) : x.buf;
         });
       }
@@ -2370,7 +2429,7 @@
         if (book.zipped){
           var origZ = btn ? btn.innerHTML : "";
           if (btn) btn.innerHTML = "正在准备…";
-          window.__fetchBytes(path).then(function(x){
+          window.__fetchBytes(path, null, { repo: book.repo, validate: validBookBytes("epub") }).then(function(x){
             return window.__ziyouUnzipBytes(x.buf);
           }).then(function(buf){
             if (btn) btn.innerHTML = origZ;
@@ -2424,13 +2483,26 @@
           }).catch(fail);
           return;
         }
-        /* 直存书：直接打开本站 PDF 本身（原来的形式，浏览器边下边看）。
-           不再先探路选镜像：探路只测响应头，镜像在国内常是头通、正文卡，
-           选过去反而打不开；占位新页在桌面 APP 里也容易白屏。 */
-        var abs = (book.repo && book.repo !== "ziyou-dangan")
-          ? "https://cdn.statically.io/gh/uhigihedud84-ai/" + book.repo + "@main/" + path.split("/").map(encodeURIComponent).join("/")
-          : new URL(path, location.href).href;
-        if (!window.open(abs, "_blank")) window.location = abs;
+        /* 直存书：多路竞速把 PDF 拉齐、校验是真 PDF 后在本页打开 PDF 本身
+           （浏览器原生阅读，形式不变）。以前直接新开 statically 地址，
+           那条路在国内常卡住、新页一直白屏（用户实测）；竞速哪条通走哪条，
+           按钮显示百分比，不再白等。超大书（>60MB）整本拉太久，退回探路直开。 */
+        var sizeMB = parseFloat(book.size) || 0;
+        if (/MB/i.test(book.size || "") && sizeMB > 60){
+          setLabel("正在找最快的路…");
+          window.__probeSource(path, book.repo).then(function(u){
+            if (btn) btn.innerHTML = orig;
+            window.location = u;
+          }, fail);
+          return;
+        }
+        setLabel("正在准备 0%");
+        window.__fetchBytes(path, function(got, total){
+          if (total) setLabel("正在准备 " + Math.min(99, Math.round(got / total * 100)) + "%");
+        }, { repo: book.repo, validate: validBookBytes("pdf") }).then(function(x){
+          if (btn) btn.innerHTML = orig;
+          window.location = URL.createObjectURL(new Blob([x.buf], { type: "application/pdf" }));
+        }).catch(fail);
       }
 
 
@@ -3650,7 +3722,7 @@
             BOOKS.unshift({
               id: id, title: row.title || "未命名", author: row.author || "佚名", cat: "pub",
               rights: "公版/授权", rightsClass: "r-pub",
-              year: String(row.created_at || "").slice(0, 4) + "年", lang: "中文", pages: "",
+              year: "", lang: /[\u4e00-\u9fff]/.test(row.title || "") ? "中文" : "英文", pages: "",
               size: row.size_bytes ? (row.size_bytes / 1048576).toFixed(1) + " MB" : "",
               desc: row.descr || "", source: "读者上传，经站长审核",
               pdf: AUTH_URL + "/storage/v1/object/public/" + PUBUP_BUCKET + "/" + row.file_path,
@@ -4542,10 +4614,18 @@ document.addEventListener('click',async function(e){
     else window.location=url;
   };
   if(a.getAttribute('data-native')==='1' && !/\.b64$/.test(href)){
-    /* 在浏览器打开：探最快源直接跳，不先整本下载 */
-    setLabel('正在找最快的路…');
-    var u=await window.__probeSource(href,repo);
-    window.location=u; a.innerHTML=orig; return;
+    /* 在浏览器打开 PDF：竞速拉齐校验后打开本身；直跳镜像地址在国内常白屏 */
+    try{
+      var xp=await window.__fetchBytes(href,function(got,total){
+        if(total) setLabel('正在准备 '+Math.min(99,Math.round(got/total*100))+'%');
+      },{repo:repo,validate:function(buf){var u=new Uint8Array(buf,0,4);return buf.byteLength>100&&u[0]===0x25&&u[1]===0x50;}});
+      window.location=URL.createObjectURL(new Blob([xp.buf],{type:'application/pdf'}));
+    }catch(e2){
+      setLabel('正在找最快的路…');
+      var u=await window.__probeSource(href,repo);
+      window.location=u;
+    }
+    a.innerHTML=orig; return;
   }
   if(a.getAttribute('data-raw')==='1'){
    var n=parseInt(a.getAttribute('data-parts')||'0',10);
@@ -4564,7 +4644,13 @@ document.addEventListener('click',async function(e){
   if(!/\.b64$/.test(href)){
    var got0=await window.__fetchBytes(href,function(got,total){
      if(total) setLabel('正在下载 '+Math.min(99,Math.round(got/total*100))+'%');
-   },{repo:repo});
+   },{repo:repo,validate:function(buf){
+     if(!buf||buf.byteLength<100) return false;
+     var u=new Uint8Array(buf,0,Math.min(64,buf.byteLength));
+     if(/\.pdf$/i.test(dlName0)) return u[0]===0x25&&u[1]===0x50;
+     if(/\.(epub|docx)$/i.test(dlName0)) return u[0]===0x50&&u[1]===0x4B;
+     return true;
+   }});
    saveBlob(new Blob([got0.buf],{type:mime0}));
    a.innerHTML=orig; return;
   }
@@ -4577,7 +4663,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261231c" defer></script>
+<script src="upload.js?v=20261231d" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

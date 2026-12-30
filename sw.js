@@ -1,13 +1,13 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v78";
+var CACHE = "ziyou-dangan-v79";
 var SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-maskable.svg",
-  "./upload.css?v=20261231c",
-  "./upload.js?v=20261231c"
+  "./upload.css?v=20261231d",
+  "./upload.js?v=20261231d"
 ];
 
 self.addEventListener("install", function (e) {
@@ -21,7 +21,7 @@ self.addEventListener("activate", function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(keys.map(function (k) {
-        return k === CACHE ? null : caches.delete(k);
+        return (k === CACHE || k === "ziyou-books-v1") ? null : caches.delete(k);
       }));
     }).then(function () { return self.clients.claim(); })
   );
