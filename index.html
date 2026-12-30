@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230k" />
+    <link rel="stylesheet" href="upload.css?v=20261230l" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -2572,7 +2572,7 @@
           return res.text().then(function(text){
             var data = null;
             try { data = text ? JSON.parse(text) : null; } catch (e) {}
-            return { ok: res.ok, status: res.status, data: data };
+            return { ok: res.ok, status: res.status, data: data, headers: res.headers };
           });
         }, function(err){
           if (timer) clearTimeout(timer);
@@ -2654,6 +2654,7 @@
               authProfileRole = r.data[0].role || "basic";
               authProfileFor = s.user.id;
               paintAuth();
+              refreshAdminBadges(true);
               return true;
             }
             /* 表还没建/请求失败：回退基本账户，不打扰普通用户 */
@@ -2782,7 +2783,7 @@
       }
 
       /* 资料卡角标：管理用户=自上次打开以来新增用户数，待审核=当前待审本数 */
-      var adminBadgeBusy = false, adminBadgeAt = 0;
+      var adminBadgeBusy = false, adminBadgeAt = 0, adminBadgeQueued = false;
       function setBtnBadge(id, n){
         var el = document.getElementById(id);
         if (!el) return;
@@ -2790,16 +2791,29 @@
         el.textContent = n > 99 ? "99+" : String(n);
       }
       function adminSeenKey(s){ return "ziyou_admin_seen_users_v1_" + (s && s.user ? s.user.id : ""); }
+      /* 只查数量：PostgREST count=exact + Range 0-0，响应头 content-range 带总数，不拉整表 */
+      function authCount(path, token){
+        return authFetch(path, null, token, "GET",
+          { "Prefer": "count=exact", "Range-Unit": "items", "Range": "0-0" })
+          .then(function(r){
+            if (!r.ok) return null;
+            var cr = r.headers && r.headers.get ? r.headers.get("content-range") : "";
+            var m = /\/(\d+)\s*$/.exec(cr || "");
+            if (m) return parseInt(m[1], 10);
+            return Array.isArray(r.data) ? r.data.length : null;
+          });
+      }
       function refreshAdminBadges(force){
         var s = authSession();
         if (!s || !authCanReview(s)){ setBtnBadge("authAdminBadge", 0); setBtnBadge("authReviewBadge", 0); return; }
         var now = Date.now();
-        if (adminBadgeBusy || (!force && now - adminBadgeAt < 30000)) return;
+        if (adminBadgeBusy){ if (force) adminBadgeQueued = true; return; }
+        if (!force && now - adminBadgeAt < 30000) return;
         adminBadgeBusy = true; adminBadgeAt = now;
-        var usersP = authFetch("/rest/v1/profiles?select=user_id", null, s.access_token, "GET")
-          .then(function(r){
-            if (!r.ok || !Array.isArray(r.data)) return;
-            var total = r.data.length, key = adminSeenKey(s), seen = null;
+        var usersP = authCount("/rest/v1/profiles?select=user_id", s.access_token)
+          .then(function(total){
+            if (total === null || total === undefined) return;
+            var key = adminSeenKey(s), seen = null;
             try { seen = localStorage.getItem(key); } catch (e) {}
             if (seen === null || seen === "" || isNaN(parseInt(seen, 10))){
               try { localStorage.setItem(key, String(total)); } catch (e) {}
@@ -2810,12 +2824,20 @@
               setBtnBadge("authAdminBadge", Math.max(0, total - base));
             }
           }).catch(function(){});
-        var reviewP = authFetch("/rest/v1/pending_books?select=id&status=eq.pending", null, s.access_token, "GET")
-          .then(function(r){
-            if (r.ok && Array.isArray(r.data)) setBtnBadge("authReviewBadge", r.data.length);
+        var reviewP = authCount("/rest/v1/pending_books?select=id&status=eq.pending", s.access_token)
+          .then(function(n){
+            if (n !== null && n !== undefined) setBtnBadge("authReviewBadge", n);
           }).catch(function(){});
-        Promise.all([usersP, reviewP]).then(function(){ adminBadgeBusy = false; });
+        Promise.all([usersP, reviewP]).then(function(){
+          adminBadgeBusy = false;
+          if (adminBadgeQueued){ adminBadgeQueued = false; refreshAdminBadges(true); }
+        });
       }
+      /* 回到页面（切回标签/解锁）时刷新角标，30 秒节流防打爆免费接口 */
+      document.addEventListener("visibilitychange", function(){
+        if (!document.hidden) refreshAdminBadges(false);
+      });
+      window.addEventListener("focus", function(){ refreshAdminBadges(false); });
       function paintAuth(){
         authMask.classList.toggle("open", authOpen);
         authCard.classList.toggle("open", authOpen);
@@ -2869,6 +2891,7 @@
         authAvatarPending = undefined;
         authSetMsg("");
         paintAuth();
+        refreshAdminBadges(true);
         /* 弹窗占一条历史记录：按返回先关弹窗，不退出网站 */
         try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, auth: 1 }, "", location.pathname + location.search + location.hash); } catch (e) {}
         if (!authSession()){
@@ -3209,7 +3232,7 @@
         authManaging = true; authEditing = false; authReviewing = false; authNoticing = false; document.getElementById("authAdminSearch").value = ""; authAdminShow = 5; paintAuth(); authAdminLoad();
       });
       document.getElementById("authAdminBack").addEventListener("click", function(){
-        authManaging = false; paintAuth();
+        authManaging = false; paintAuth(); refreshAdminBadges(true);
       });
       document.getElementById("authLogout").addEventListener("click", function(){
         var s = authSession();
@@ -3537,6 +3560,7 @@
                   }
                   div.remove();
                   setBtnBadge("authReviewBadge", list.children.length);
+                  adminBadgeAt = 0;
                   if (!list.children.length) authReviewMsgShow("暂时没有待审核的书。", true);
                   if (status === "approved") loadApprovedBooks();
                 }).catch(function(){ ok.disabled = false; no.disabled = false; authReviewMsgShow("操作没成功，检查一下网络再试。"); });
@@ -3554,7 +3578,7 @@
         authReviewing = true; authManaging = false; authEditing = false; authNoticing = false; paintAuth(); authReviewLoad();
       });
       document.getElementById("authReviewBack").addEventListener("click", function(){
-        authReviewing = false; paintAuth();
+        authReviewing = false; paintAuth(); refreshAdminBadges(true);
       });
       /* 已通过的书合并进书目（未登录也能读，RLS 只放行 approved） */
       function loadApprovedBooks(){
@@ -4496,7 +4520,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230k" defer></script>
+<script src="upload.js?v=20261230l" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
