@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261231a" />
+    <link rel="stylesheet" href="upload.css?v=20261231b" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1098,6 +1098,11 @@
         }
       ];
 
+      /* 首屏快照：书目已涨到12MB，整份缓存超localStorage上限存不下，
+         刷新只能先出2本内置图鉴再跳完整首页（用户视频实测闪烁）。
+         改存上次首页前50本（含封面）快照，刷新先出这50本，
+         完整书目拉到后只补后面、顺序锁定不跳。 */
+      var homeSnapRank = null;
       /* 先用上次缓存的上传书目渲染，避免刷新时只闪 2 本内置图鉴；
          后台拉到最新书目后以服务器为准更新（见 upload.js loadExtraBooks） */
       (function(){
@@ -1117,6 +1122,16 @@
           list.reverse().forEach(function(b){
             if (b && b.id && !BOOKS.some(function(x){ return x.id === b.id; })) BOOKS.unshift(b);
           });
+          if (BOOKS.length <= 10) {
+            var snap = JSON.parse(localStorage.getItem("ziyou_home_snap_v1") || "null");
+            if (snap && Array.isArray(snap.list) && snap.list.length) {
+              homeSnapRank = {};
+              snap.list.forEach(function(b, i){ if (b && b.id) homeSnapRank[b.id] = i / 200; });
+              snap.list.slice().reverse().forEach(function(b){
+                if (b && b.id && !BOOKS.some(function(x){ return x.id === b.id; })) BOOKS.unshift(b);
+              });
+            }
+          }
         } catch (e) {}
       })();
 
@@ -1328,7 +1343,11 @@
       var homeRandomRank = {};
       function homeRandomOrder(list){
         list.forEach(function(b){
-          if (homeRandomRank[b.id] == null) homeRandomRank[b.id] = Math.random();
+          if (homeRandomRank[b.id] == null) {
+            if (homeSnapRank && homeSnapRank[b.id] != null) homeRandomRank[b.id] = homeSnapRank[b.id];
+            else if (homeSnapRank) homeRandomRank[b.id] = 0.5 + Math.random() / 2;
+            else homeRandomRank[b.id] = Math.random();
+          }
         });
         return list.slice().sort(function(a, b){
           return homeRandomRank[a.id] - homeRandomRank[b.id];
@@ -1375,6 +1394,23 @@
         var keep = (sig === homeListSig) ? Math.max(PAGE_SIZE, homePager.shownCount()) : PAGE_SIZE;
         homeListSig = sig;
         homePager.set(found, keep);
+        /* 完整书目在手时存首屏50本快照供下次刷新先出（见homeSnapRank） */
+        if (BOOKS.length > 100 && found.length >= PAGE_SIZE &&
+            !state.shelfOnly && !state.q.trim() && state.cat === "all" && !filtersActive()) {
+          var snapSig = found.slice(0, PAGE_SIZE).map(function(b){ return b.id; }).join(",");
+          if (snapSig !== renderList._snapSig) {
+            renderList._snapSig = snapSig;
+            try {
+              var snapList = found.slice(0, PAGE_SIZE);
+              var raw = JSON.stringify({ ts: Date.now(), list: snapList });
+              while (raw.length > 3200000 && snapList.length > 20) {
+                snapList = snapList.slice(0, snapList.length - 10);
+                raw = JSON.stringify({ ts: Date.now(), list: snapList });
+              }
+              if (raw.length <= 3200000) localStorage.setItem("ziyou_home_snap_v1", raw);
+            } catch (e) {}
+          }
+        }
         /* 返回恢复滚动：点过的书还没展开就先展开到它那批，位置才够得着 */
         renderList._flush = function(){
           if (!viewAnchor.home) return;
@@ -4537,7 +4573,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261231a" defer></script>
+<script src="upload.js?v=20261231b" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
