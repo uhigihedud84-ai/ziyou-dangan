@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261230l" />
+    <link rel="stylesheet" href="upload.css?v=20261230m" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -3142,9 +3142,8 @@
             var d = new Date(row.created_at);
             if (!isNaN(d.getTime())){
               var pad = function(n){ return (n < 10 ? "0" : "") + n; };
-              when = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
-                + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
-            } else when = String(row.created_at).slice(0, 10);
+              when = String(d.getFullYear()).slice(2) + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+            } else when = String(row.created_at).slice(2, 10);
           }
           main.appendChild(em);
           var whenEl = document.createElement("span"); whenEl.className = "admin-when";
@@ -4520,7 +4519,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261230l" defer></script>
+<script src="upload.js?v=20261230m" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
