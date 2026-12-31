@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101d" />
+    <link rel="stylesheet" href="upload.css?v=20270101e" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -295,6 +295,12 @@
       .banner p{margin:0;font-size:14.5px;font-weight:600;flex:1;min-width:0}
       .banner p small{display:block;font-size:12px;font-weight:400;opacity:.82;margin-top:2px}
       .banner .close{flex:none;background:none;border:0;color:var(--banner-ink);font-size:20px;cursor:pointer;padding:6px 8px;opacity:.85}
+      .home-banner{position:relative;margin:0 0 14px;border-radius:10px;overflow:hidden}
+      .home-banner img{display:block;width:100%;aspect-ratio:3.2/1;object-fit:cover}
+      .home-banner-empty{border:1.5px dashed var(--line);border-radius:10px;padding:16px;text-align:center;margin:0 0 14px}
+      .home-banner-acts{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}
+      .home-banner-acts button,.home-banner-empty button{border:0;border-radius:7px;padding:7px 12px;font-size:13px;cursor:pointer;background:rgba(20,24,60,.78);color:#fff}
+      .home-banner-empty button{background:var(--btn)}
 
       /* 搜索标签 + 大搜索框 */
       .search-tabs{display:flex;gap:7px;padding:0 14px}
@@ -736,6 +742,17 @@
       <section id="homeView">
         <div class="brandmark" aria-label="zylibrary"><em>z</em>ylibrar<svg viewBox="0 0 48 80" aria-hidden="true"><path class="bm-mark" d="M29 32h9v21l-4.5-4.4L29 53z"/><path class="bm-page" d="M3 5c8 4 15 12 20.5 24M45 5c-8 4-15 12-20.5 24M24 29c0 15-3 31-11 41-5 5-10 3-9.5-4"/><path class="bm-page-in" d="M10 6c6 5 10 12 13.2 20.5M38 6c-6 5-10 12-13.2 20.5"/></svg></div>
         <p class="slogan">通往知识和文化的门户。人人皆可访问。</p>
+        <div class="home-banner" id="homeBanner" hidden>
+          <img id="homeBannerImg" alt="首页横幅" />
+          <div class="home-banner-acts" id="homeBannerActs" hidden>
+            <button type="button" id="homeBannerChange">换横幅图</button>
+            <button type="button" id="homeBannerRemove">去掉</button>
+          </div>
+        </div>
+        <div class="home-banner-empty" id="homeBannerEmpty" hidden>
+          <button type="button" id="homeBannerSet">＋ 设置横幅图（只有始建者能看到）</button>
+        </div>
+        <input type="file" id="homeBannerFile" accept="image/*" hidden />
 
         <div class="banner" id="banner">
           <span class="star" aria-hidden="true">✦</span>
@@ -3056,6 +3073,7 @@
       function paintAuth(){
         /* 角色同步/登录状态变了，详情页管理按钮跟着显隐 */
         if (window.__ziyouDetailManageRefresh) window.__ziyouDetailManageRefresh();
+        if (window.__ziyouPaintHomeBanner) window.__ziyouPaintHomeBanner();
         authMask.classList.toggle("open", authOpen);
         authCard.classList.toggle("open", authOpen);
         authCard.setAttribute("aria-hidden", authOpen ? "false" : "true");
@@ -3845,7 +3863,10 @@
           return Array.isArray(rows) ? rows : q("id,title,body,created_at");
         }).then(function(rows){
           if (!Array.isArray(rows)) return;
-          SB_NOTICES = rows.map(function(r){
+          var bannerRows = rows.filter(function(r){ return r.title === "__home_banner__"; });
+          if (bannerRows.length) setHomeBanner(bannerRows[0].id, bannerRows[0].image_data || "");
+          else setHomeBanner(0, "");
+          SB_NOTICES = rows.filter(function(r){ return r.title !== "__home_banner__"; }).map(function(r){
             var d = new Date(r.created_at);
             return {
               id: "sb-" + r.id, sbId: r.id, title: r.title || "", body: r.body || "",
@@ -3982,6 +4003,80 @@
             : "发布没成功。可能是还没在 Supabase 跑管理者 SQL（里面有通知表），跑完再试。");
         }).then(function(){ btn.disabled = false; btn.textContent = "发布通知"; });
       });
+      /* 首页横幅图：存 notices 表特殊行 __home_banner__，不进铃铛；
+         只有始建者看得到设置/更换/去掉，普通人只看图。 */
+      var HOME_BANNER = { id: 0, image: "" };
+      try { HOME_BANNER.image = localStorage.getItem("ziyou_home_banner_v1") || ""; } catch (e) {}
+      function setHomeBanner(id, image){
+        HOME_BANNER.id = id || 0;
+        HOME_BANNER.image = (typeof image === "string" && image.indexOf("data:image/") === 0) ? image : "";
+        try {
+          if (HOME_BANNER.image) localStorage.setItem("ziyou_home_banner_v1", HOME_BANNER.image);
+          else localStorage.removeItem("ziyou_home_banner_v1");
+        } catch (e) {}
+        paintHomeBanner();
+      }
+      function paintHomeBanner(){
+        var founder = authIsAdmin();
+        var box = document.getElementById("homeBanner");
+        var empty = document.getElementById("homeBannerEmpty");
+        if (!box || !empty) return;
+        box.hidden = !HOME_BANNER.image;
+        if (HOME_BANNER.image) document.getElementById("homeBannerImg").src = HOME_BANNER.image;
+        document.getElementById("homeBannerActs").hidden = !founder;
+        empty.hidden = !(!HOME_BANNER.image && founder);
+      }
+      window.__ziyouPaintHomeBanner = paintHomeBanner;
+      function homeBannerSave(data){
+        var s = authSession();
+        if (!s || !authIsAdmin(s)){ alert("只有始建者能设置横幅图。"); return; }
+        var oldId = HOME_BANNER.id;
+        authFetch("/rest/v1/notices", { title: "__home_banner__", body: "home banner", image_data: data, author_email: s.user.email },
+          s.access_token, "POST", { "Prefer": "return=representation" }).then(function(r){
+          if (!r.ok) throw new Error("save");
+          var row = Array.isArray(r.data) && r.data[0];
+          setHomeBanner(row ? row.id : 0, data);
+          if (oldId) authFetch("/rest/v1/notices?id=eq." + oldId, null, s.access_token, "DELETE", { "Prefer": "return=minimal" }).catch(function(){});
+          alert("横幅图换好了，大家刷新就能看到。");
+        }).catch(function(){ alert("横幅图没存上，检查网络再试。"); });
+      }
+      document.getElementById("homeBannerSet").addEventListener("click", function(){ document.getElementById("homeBannerFile").click(); });
+      document.getElementById("homeBannerChange").addEventListener("click", function(){ document.getElementById("homeBannerFile").click(); });
+      document.getElementById("homeBannerRemove").addEventListener("click", function(){
+        var s = authSession();
+        if (!s || !authIsAdmin(s)) return;
+        if (!confirm("去掉首页横幅图？")) return;
+        var id = HOME_BANNER.id;
+        setHomeBanner(0, "");
+        if (id) authFetch("/rest/v1/notices?id=eq." + id, null, s.access_token, "DELETE", { "Prefer": "return=minimal" }).catch(function(){});
+      });
+      document.getElementById("homeBannerFile").addEventListener("change", function(){
+        var f = this.files && this.files[0]; this.value = "";
+        if (!f) return;
+        if (!/^image\//.test(f.type)){ alert("这不是图片文件，选一张图片。"); return; }
+        if (f.size > 20 * 1048576){ alert("图片太大了（超过 20 MB），换一张小一点的。"); return; }
+        var url = URL.createObjectURL(f), img = new Image();
+        img.onload = function(){
+          URL.revokeObjectURL(url);
+          var scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), data = "";
+          for (var i = 0; i < 5; i++){
+            var c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+            var ctx = c.getContext("2d");
+            ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            data = c.toDataURL("image/jpeg", 0.84 - i * 0.1);
+            if (data.length < 900000) break;
+            scale *= 0.75;
+          }
+          if (!data || data.length > 1400000){ alert("这张图压不小，换一张试试。"); return; }
+          homeBannerSave(data);
+        };
+        img.onerror = function(){ URL.revokeObjectURL(url); alert("这张图打不开，换一张试试。"); };
+        img.src = url;
+      });
+      paintHomeBanner();
       loadSbNotices();
       function renderNoticeManage(){
         var box = document.getElementById("noticeManageList");
@@ -4753,7 +4848,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101d" defer></script>
+<script src="upload.js?v=20270101e" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
