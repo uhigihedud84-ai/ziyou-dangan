@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101i" />
+    <link rel="stylesheet" href="upload.css?v=20270101j" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -633,6 +633,7 @@
             <button type="button" class="avatar-btn remove" id="sbNoticeImgRemove" hidden>去掉图片</button>
             <button type="button" class="avatar-btn" id="homeBannerChange" hidden>换横幅图</button>
             <button type="button" class="avatar-btn remove" id="homeBannerRemove" hidden>去掉横幅</button>
+            <button type="button" class="avatar-btn" id="homeBannerCoverChange" hidden>换横幅封面</button>
           </div>
           <input type="file" id="sbNoticeImgFile" accept="image/*" hidden />
           <img class="sbnotice-preview" id="sbNoticeImgPreview" alt="通知图片预览" hidden />
@@ -751,6 +752,7 @@
           <img id="homeBannerImg" alt="首页横幅" />
         </div>
         <input type="file" id="homeBannerFile" accept="image/*" hidden />
+        <input type="file" id="homeBannerCoverFile" accept="image/*" hidden />
 
         <div class="banner" id="banner">
           <span class="star" aria-hidden="true">✦</span>
@@ -3982,7 +3984,9 @@
           var bannerRows = rows.filter(function(r){ return r.title === "__home_banner__"; });
           if (bannerRows.length) setHomeBanner(bannerRows[0].id, bannerRows[0].image_data || "", bannerRows[0].body || "");
           else setHomeBanner(0, "");
-          SB_NOTICES = rows.filter(function(r){ return r.title !== "__home_banner__"; }).map(function(r){
+          var coverRows = rows.filter(function(r){ return r.title === "__home_banner_cover__"; });
+          setHomeBannerCover(coverRows.length ? coverRows[0].id : 0, coverRows.length ? (coverRows[0].image_data || "") : "");
+          SB_NOTICES = rows.filter(function(r){ return r.title !== "__home_banner__" && r.title !== "__home_banner_cover__"; }).map(function(r){
             var d = new Date(r.created_at);
             return {
               id: "sb-" + r.id, sbId: r.id, title: r.title || "", body: r.body || "",
@@ -4121,8 +4125,18 @@
       });
       /* 首页横幅图：存 notices 表特殊行 __home_banner__，不进铃铛；
          只有始建者看得到设置/更换/去掉，普通人只看图。 */
-      var HOME_BANNER = { id: 0, image: "", heading: "", text: "" };
+      var HOME_BANNER = { id: 0, image: "", coverId: 0, cover: "", heading: "", text: "" };
       try { HOME_BANNER.image = localStorage.getItem("ziyou_home_banner_v1") || ""; } catch (e) {}
+      try { HOME_BANNER.cover = localStorage.getItem("ziyou_home_banner_cover_v1") || ""; } catch (e) {}
+      function setHomeBannerCover(id, cover){
+        HOME_BANNER.coverId = id || 0;
+        HOME_BANNER.cover = (typeof cover === "string" && cover.indexOf("data:image/") === 0) ? cover : "";
+        try {
+          if (HOME_BANNER.cover) localStorage.setItem("ziyou_home_banner_cover_v1", HOME_BANNER.cover);
+          else localStorage.removeItem("ziyou_home_banner_cover_v1");
+        } catch (e) {}
+        paintHomeBanner();
+      }
       function bannerBodyJson(){ return JSON.stringify({ t: HOME_BANNER.heading || "", b: HOME_BANNER.text || "" }); }
       function setHomeBanner(id, image, bodyJson){
         HOME_BANNER.id = id || 0;
@@ -4141,12 +4155,15 @@
         var founder = authIsAdmin();
         var box = document.getElementById("homeBanner");
         if (!box) return;
-        box.hidden = !HOME_BANNER.image;
-        if (HOME_BANNER.image) document.getElementById("homeBannerImg").src = HOME_BANNER.image;
+        var shown = HOME_BANNER.cover || HOME_BANNER.image;
+        box.hidden = !shown;
+        if (shown) document.getElementById("homeBannerImg").src = shown;
         var ch = document.getElementById("homeBannerChange");
         var rm = document.getElementById("homeBannerRemove");
+        var cv = document.getElementById("homeBannerCoverChange");
         if (ch) { ch.hidden = !founder; ch.textContent = HOME_BANNER.image ? "换横幅图" : "＋ 设置横幅图"; }
-        if (rm) rm.hidden = !(founder && HOME_BANNER.image);
+        if (rm) rm.hidden = !(founder && shown);
+        if (cv) cv.hidden = !founder;
       }
       window.__ziyouPaintHomeBanner = paintHomeBanner;
       function homeBannerSave(data, doneMsg){
@@ -4162,17 +4179,33 @@
           alert(doneMsg || "横幅图换好了，大家刷新就能看到。"); paintBannerPage();
         }).catch(function(){ alert("横幅图没存上，检查网络再试。"); });
       }
+      function homeBannerCoverSave(data){
+        var s = authSession();
+        if (!s || !authIsAdmin(s)){ alert("只有始建者能设置横幅封面。"); return; }
+        var oldId = HOME_BANNER.coverId;
+        authFetch("/rest/v1/notices", { title: "__home_banner_cover__", body: "home banner cover", image_data: data, author_email: s.user.email },
+          s.access_token, "POST", { "Prefer": "return=representation" }).then(function(r){
+          if (!r.ok) throw new Error("save");
+          var row = Array.isArray(r.data) && r.data[0];
+          setHomeBannerCover(row ? row.id : 0, data);
+          if (oldId) authFetch("/rest/v1/notices?id=eq." + oldId, null, s.access_token, "DELETE", { "Prefer": "return=minimal" }).catch(function(){});
+          alert("横幅封面换好了，首页横幅就是这张图。");
+        }).catch(function(){ alert("横幅封面没存上，检查网络再试。"); });
+      }
       document.getElementById("homeBannerChange").addEventListener("click", function(){ document.getElementById("homeBannerFile").click(); });
+      document.getElementById("homeBannerCoverChange").addEventListener("click", function(){ document.getElementById("homeBannerCoverFile").click(); });
       document.getElementById("homeBannerRemove").addEventListener("click", function(){
         var s = authSession();
         if (!s || !authIsAdmin(s)) return;
         if (!confirm("去掉首页横幅图？")) return;
-        var id = HOME_BANNER.id;
+        var id = HOME_BANNER.id, coverId = HOME_BANNER.coverId;
         setHomeBanner(0, "");
+        setHomeBannerCover(0, "");
         if (id) authFetch("/rest/v1/notices?id=eq." + id, null, s.access_token, "DELETE", { "Prefer": "return=minimal" }).catch(function(){});
+        if (coverId) authFetch("/rest/v1/notices?id=eq." + coverId, null, s.access_token, "DELETE", { "Prefer": "return=minimal" }).catch(function(){});
       });
-      document.getElementById("homeBannerFile").addEventListener("change", function(){
-        var f = this.files && this.files[0]; this.value = "";
+      function bannerPickImage(input, saveFn){
+        var f = input.files && input.files[0]; input.value = "";
         if (!f) return;
         if (!/^image\//.test(f.type)){ alert("这不是图片文件，选一张图片。"); return; }
         if (f.size > 20 * 1048576){ alert("图片太大了（超过 20 MB），换一张小一点的。"); return; }
@@ -4192,18 +4225,20 @@
             scale *= 0.75;
           }
           if (!data || data.length > 1400000){ alert("这张图压不小，换一张试试。"); return; }
-          homeBannerSave(data);
+          saveFn(data);
         };
         img.onerror = function(){ URL.revokeObjectURL(url); alert("这张图打不开，换一张试试。"); };
         img.src = url;
-      });
+      }
+      document.getElementById("homeBannerFile").addEventListener("change", function(){ bannerPickImage(this, homeBannerSave); });
+      document.getElementById("homeBannerCoverFile").addEventListener("change", function(){ bannerPickImage(this, homeBannerCoverSave); });
       function paintBannerPage(){
         var t = document.getElementById("bannerPageTitle");
         var b = document.getElementById("bannerPageBody");
         var im = document.getElementById("bannerPageImg");
         if (t) t.textContent = HOME_BANNER.heading || "自由档案";
         if (b) b.textContent = HOME_BANNER.text || "";
-        if (im) im.src = HOME_BANNER.image || "";
+        if (im) im.src = HOME_BANNER.image || HOME_BANNER.cover || "";
         var founder = authIsAdmin();
         var box = document.getElementById("bannerEditBox");
         if (box) box.hidden = !founder;
@@ -4214,7 +4249,7 @@
       }
       window.__ziyouPaintBannerPage = paintBannerPage;
       document.getElementById("homeBanner").addEventListener("click", function(){
-        if (!HOME_BANNER.image) return;
+        if (!HOME_BANNER.image && !HOME_BANNER.cover) return;
         paintBannerPage();
         ["homeView","detailView","uploadView","libraryView","historyView","catsView","requestView","fixView","pubUploadView"].forEach(function(id){
           var el = document.getElementById(id); if (el) el.hidden = true;
@@ -5008,7 +5043,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101i" defer></script>
+<script src="upload.js?v=20270101j" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
