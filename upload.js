@@ -409,15 +409,52 @@
   /* ---------- 工具 ---------- */
   var statusEl = $("upStatus"), submitBtn = $("upSubmit");
   function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = "up-status" + (cls ? " " + cls : ""); }
-  /* 上传进行中锁住选文件入口：传书时误触/焦点回落不能再弹出文件选择器（安卓上会跳相册）。
-     submitBtn 在批量/单本/重试/压缩包队列上传全程都是 disabled，跟着它锁最稳。 */
+  /* 点“上传并加进书目”后锁住选文件入口（安卓上会跳相册）。
+     真因：键盘开着点上传，键盘收起时页面上移，紧跟着的幽灵点击会落到
+     上面的选文件处；校验没过（如同名跳过）时 submitBtn 又没被 disabled，
+     选择器就被打开了。所以从点下上传那一刻起先锁 1.5 秒，校验成败都锁；
+     上传中靠 submitBtn.disabled 一直锁，传完解锁后再多锁 1.2 秒防幽灵点击。 */
+  var pickerGuardUntil = 0, pickerGuardTimer = null, pickerWasLocked = false;
   function syncPickerLock() {
-    var locked = !!submitBtn.disabled;
+    var locked = !!submitBtn.disabled || Date.now() < pickerGuardUntil;
+    if (pickerWasLocked && !submitBtn.disabled && Date.now() >= pickerGuardUntil) {
+      pickerGuardUntil = Date.now() + 1200; locked = true;
+    }
+    pickerWasLocked = locked;
     ["upFile", "upZip", "upZipBtn"].forEach(function (id) {
       var el = $(id); if (el) el.disabled = locked;
     });
     if (locked) { var f = $("upFile"); if (f && document.activeElement === f) f.blur(); }
+    if (pickerGuardTimer) { clearTimeout(pickerGuardTimer); pickerGuardTimer = null; }
+    if (!submitBtn.disabled && Date.now() < pickerGuardUntil) {
+      pickerGuardTimer = setTimeout(function () { pickerWasLocked = false; syncPickerLock(); },
+        pickerGuardUntil - Date.now() + 30);
+    }
   }
+  function guardPickers(ms) {
+    pickerGuardUntil = Math.max(pickerGuardUntil, Date.now() + (ms || 1500));
+    syncPickerLock();
+  }
+  /* 锁定期内选文件入口和它的 label 一律吞掉点击，双保险 */
+  ["upFile", "upZip"].forEach(function (id) {
+    var el = $(id); if (!el) return;
+    el.addEventListener("click", function (e) {
+      if (Date.now() < pickerGuardUntil || submitBtn.disabled) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+  });
+  var upFileLabel = document.querySelector('label[for="upFile"]');
+  if (upFileLabel) upFileLabel.addEventListener("click", function (e) {
+    if (Date.now() < pickerGuardUntil || submitBtn.disabled) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  /* 点下上传先锁（click 在 submit 之前），校验没过也不会跳相册 */
+  submitBtn.addEventListener("click", function () { guardPickers(1500); }, true);
+  /* 书名/作者/令牌框里按回车/键盘“继续”只收键盘，不提交、不把焦点挪到选文件 */
+  ["upTitle", "upAuthor", "upToken"].forEach(function (id) {
+    var el = $(id); if (!el) return;
+    el.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); el.blur(); }
+    });
+  });
   if (window.MutationObserver) {
     new MutationObserver(syncPickerLock).observe(submitBtn, { attributes: true, attributeFilter: ["disabled"] });
   }
@@ -2368,6 +2405,8 @@
   /* ---------- 上传表单提交（单本走原流程，多本走批量） ---------- */
   $("upForm").addEventListener("submit", function (e) {
     e.preventDefault();
+    guardPickers(1500);
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     var token = tokenInput.value.trim();
     var files = zipFiles || Array.prototype.slice.call($("upFile").files || []);
     var cat = $("upCat").value;
