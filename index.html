@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101a" />
+    <link rel="stylesheet" href="upload.css?v=20270101b" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -311,7 +311,7 @@
       .share-row{margin-left:auto;display:flex;gap:6px;align-items:center}
       .share-btn{width:34px;height:34px;min-height:34px;border:0;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer;padding:0;text-decoration:none;flex:none}
       .share-btn svg{width:19px;height:19px;fill:currentColor;display:block}
-      .share-tg{background:#229ed9}.share-mail{background:#8d6e63}.share-copy{background:#29b6d8}
+      .share-x{background:#000}.share-tg{background:#229ed9}.share-mail{background:#8d6e63}.share-copy{background:#29b6d8}
       .share-btn:active{transform:scale(.94)}
       .share-toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(16px);background:rgba(20,28,34,.92);color:#fff;font-size:14px;padding:10px 18px;border-radius:999px;opacity:0;pointer-events:none;transition:.22s;z-index:9999;white-space:nowrap}
       .share-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -756,6 +756,7 @@
         <div class="search-meta">
           <button class="opts-toggle" id="optsToggle" type="button" aria-expanded="false" aria-controls="searchOpts">搜索选项</button>
           <div class="share-row" aria-label="分享本站">
+            <a class="share-btn share-x" id="shareTwitter" href="https://twitter.com/intent/tweet?text=%E8%87%AA%E7%94%B1%E6%A1%A3%E6%A1%88%EF%BC%9A%E9%80%9A%E5%BE%80%E7%9F%A5%E8%AF%86%E5%92%8C%E6%96%87%E5%8C%96%E7%9A%84%E5%85%8D%E8%B4%B9%E7%94%B5%E5%AD%90%E4%B9%A6%E5%BA%93&amp;url=https%3A%2F%2Fuhigihedud84-ai.github.io%2Fziyou-dangan%2F" target="_blank" rel="noopener" aria-label="分享到推特" title="分享到推特"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 2H22l-6.8 7.8L23.3 22h-6.3l-4.9-6.4L6.5 22H3.4l7.3-8.3L1 2h6.5l4.4 5.9L18.9 2Zm-1.1 18h1.7L7.1 3.9H5.3L17.8 20Z"/></svg></a>
             <a class="share-btn share-tg" id="shareTelegram" href="https://t.me/share/url?url=https%3A%2F%2Fuhigihedud84-ai.github.io%2Fziyou-dangan%2F&amp;text=%E8%87%AA%E7%94%B1%E6%A1%A3%E6%A1%88%EF%BC%9A%E9%80%9A%E5%BE%80%E7%9F%A5%E8%AF%86%E5%92%8C%E6%96%87%E5%8C%96%E7%9A%84%E5%85%8D%E8%B4%B9%E7%94%B5%E5%AD%90%E4%B9%A6%E5%BA%93" target="_blank" rel="noopener" aria-label="分享到 Telegram" title="分享到 Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.9 4.4 19 19.1c-.2 1-.8 1.2-1.7.8l-4.6-3.4-2.2 2.1c-.3.3-.5.5-1 .5l.4-5.6L19.7 5c.4-.4-.1-.6-.7-.2L7.1 12.2 1.9 10.6c-1.1-.4-1.2-1.1.3-1.7l20.3-7.8c.9-.4 1.8.2 1.4 3.3Z"/></svg></a>
             <a class="share-btn share-mail" id="shareMail" href="mailto:?subject=%E8%87%AA%E7%94%B1%E6%A1%A3%E6%A1%88&amp;body=%E9%80%9A%E5%BE%80%E7%9F%A5%E8%AF%86%E5%92%8C%E6%96%87%E5%8C%96%E7%9A%84%E5%85%8D%E8%B4%B9%E7%94%B5%E5%AD%90%E4%B9%A6%E5%BA%93%0Ahttps%3A%2F%2Fuhigihedud84-ai.github.io%2Fziyou-dangan%2F" aria-label="用邮箱分享" title="用邮箱分享"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm9 7.4L4.2 7h15.6L12 12.4Z"/></svg></a>
             <button class="share-btn share-copy" id="shareCopy" type="button" aria-label="复制本站链接" title="复制链接"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a4 4 0 0 0 5.7 0l3-3a4 4 0 1 0-5.7-5.7l-1.5 1.6 1.4 1.4 1.5-1.5a2 2 0 1 1 2.9 2.8l-3 3a2 2 0 0 1-2.9 0l-1.4 1.4Zm2.8-2.8a4 4 0 0 0-5.7 0l-3 3a4 4 0 1 0 5.7 5.7l1.5-1.6-1.4-1.4-1.5 1.5a2 2 0 1 1-2.9-2.8l3-3a2 2 0 0 1 2.9 0l1.4-1.4Z"/></svg></button>
@@ -874,7 +875,7 @@
             </div>
             <div class="up-field">
               <label for="upFile">PDF / EPUB / TXT / DOCX / MOBI 文件（可多选，每本最大 200 MB，一次最多 20 本）</label>
-              <input type="file" id="upFile" accept="application/pdf,.pdf,application/epub+zip,.epub,text/plain,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/x-mobipocket-ebook,.mobi" multiple />
+              <input type="file" id="upFile" accept=".pdf,.epub,.txt,.docx,.mobi,application/pdf,application/epub+zip,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple />
               <p class="hint">书多的话也可以把书压缩成一个包一次导入：
               <button type="button" class="up-zip-btn" id="upZipBtn">导入压缩包（.zip，可多选）</button>
               <input type="file" id="upZip" accept="application/zip,.zip" multiple hidden /></p>
@@ -963,7 +964,7 @@
               <div class="fn" id="pubZipFileName"></div>
             </div>
             <button type="button" class="pubup-browse" id="pubZipBrowse">＋ 浏览文件</button>
-            <input type="file" id="pubZipFile" accept="application/pdf,.pdf,application/epub+zip,.epub,text/plain,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/x-mobipocket-ebook,.mobi" hidden />
+            <input type="file" id="pubZipFile" accept=".pdf,.epub,.txt,.docx,.mobi,application/pdf,application/epub+zip,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
             <button type="button" class="pubup-submit" id="pubZipGo">压缩</button>
             <p class="pubup-msg" id="pubZipMsg" hidden></p>
             <div class="review-acts" id="pubZipActs" hidden>
@@ -989,7 +990,7 @@
               <div class="fn" id="pubUpFileName"></div>
             </div>
             <button type="button" class="pubup-browse" id="pubUpBrowse">＋ 浏览文件</button>
-            <input type="file" id="pubUpFile" accept="application/pdf,.pdf,application/epub+zip,.epub,text/plain,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/x-mobipocket-ebook,.mobi" hidden />
+            <input type="file" id="pubUpFile" accept=".pdf,.epub,.txt,.docx,.mobi,application/pdf,application/epub+zip,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
             <ul class="pubup-notes">
               <li>只收公版书（版权已过期）、自己编的书，或有明确授权可以公开的书；没授权的书不要传，审核不会通过。</li>
               <li>避免上传质量差的扫描件、不完整的电子书或只完成了一半的电子书草稿。</li>
@@ -3543,10 +3544,11 @@
       (function(){
         var drop = document.getElementById("pubUpDrop");
         var input = document.getElementById("pubUpFile");
-        document.getElementById("pubUpBrowse").addEventListener("click", function(){ input.click(); });
-        drop.addEventListener("click", function(){ input.click(); });
-        drop.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); input.click(); } });
-        input.addEventListener("change", function(){ pubUpSetFile(input.files && input.files[0]); });
+        function pickBook(){ if(document.getElementById("pubUpSubmit").disabled) return; input.click(); }
+        document.getElementById("pubUpBrowse").addEventListener("click", pickBook);
+        drop.addEventListener("click", pickBook);
+        drop.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); pickBook(); } });
+        input.addEventListener("change", function(){ pubUpSetFile(input.files && input.files[0]); input.blur(); });
         ["dragenter","dragover"].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add("drag"); }); });
         ["dragleave","drop"].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove("drag"); }); });
         drop.addEventListener("drop", function(e){
@@ -3633,10 +3635,11 @@
         }
         var drop = document.getElementById("pubZipDrop");
         var input = document.getElementById("pubZipFile");
-        document.getElementById("pubZipBrowse").addEventListener("click", function(){ input.click(); });
-        drop.addEventListener("click", function(){ input.click(); });
-        drop.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); input.click(); } });
-        input.addEventListener("change", function(){ setZipFile(input.files && input.files[0]); });
+        function pickZipBook(){ if(document.getElementById("pubZipGo").disabled) return; input.click(); }
+        document.getElementById("pubZipBrowse").addEventListener("click", pickZipBook);
+        drop.addEventListener("click", pickZipBook);
+        drop.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); pickZipBook(); } });
+        input.addEventListener("change", function(){ setZipFile(input.files && input.files[0]); input.blur(); });
         ["dragenter","dragover"].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add("drag"); }); });
         ["dragleave","drop"].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove("drag"); }); });
         drop.addEventListener("drop", function(e){
@@ -4750,7 +4753,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101a" defer></script>
+<script src="upload.js?v=20270101b" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

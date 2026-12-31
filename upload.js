@@ -409,6 +409,19 @@
   /* ---------- 工具 ---------- */
   var statusEl = $("upStatus"), submitBtn = $("upSubmit");
   function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = "up-status" + (cls ? " " + cls : ""); }
+  /* 上传进行中锁住选文件入口：传书时误触/焦点回落不能再弹出文件选择器（安卓上会跳相册）。
+     submitBtn 在批量/单本/重试/压缩包队列上传全程都是 disabled，跟着它锁最稳。 */
+  function syncPickerLock() {
+    var locked = !!submitBtn.disabled;
+    ["upFile", "upZip", "upZipBtn"].forEach(function (id) {
+      var el = $(id); if (el) el.disabled = locked;
+    });
+    if (locked) { var f = $("upFile"); if (f && document.activeElement === f) f.blur(); }
+  }
+  if (window.MutationObserver) {
+    new MutationObserver(syncPickerLock).observe(submitBtn, { attributes: true, attributeFilter: ["disabled"] });
+  }
+  syncPickerLock();
   function fmtSize(n) {
     if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1).replace(/\.0$/, "") + " MB";
     return Math.max(1, Math.round(n / 1024)) + " KB";
@@ -1777,6 +1790,7 @@
     }
   }
   $("upFile").addEventListener("change", function () {
+    $("upFile").blur();
     if (batchRunning) { setStatus("正在上传，等传完再选文件。", "err"); return; }
     zipFiles = null; zipQueue = null; zipPacks = null; syncUploadMode();
   });
@@ -1872,11 +1886,12 @@
         setStatus(packPrefix() + msg, "err");
         if (auto) zipPacks = null;
       }
-    }).then(function () { if (btn) btn.disabled = false; });
+    }).then(function () { if (btn) btn.disabled = !!submitBtn.disabled; });
   }
   if ($("upZipBtn") && $("upZip")) {
-    $("upZipBtn").addEventListener("click", function () { $("upZip").click(); });
+    $("upZipBtn").addEventListener("click", function () { if (batchRunning || submitBtn.disabled) { setStatus("正在上传，等传完再导入压缩包。", "err"); return; } $("upZip").click(); });
     $("upZip").addEventListener("change", function () {
+      $("upZip").blur();
       var files = Array.prototype.slice.call($("upZip").files || []);
       $("upZip").value = "";   /* 清掉，同个包能再选一次 */
       if (!files.length) return;
