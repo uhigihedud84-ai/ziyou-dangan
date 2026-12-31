@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101f" />
+    <link rel="stylesheet" href="upload.css?v=20270101g" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -296,7 +296,7 @@
       .banner p small{display:block;font-size:12px;font-weight:400;opacity:.82;margin-top:2px}
       .banner .close{flex:none;background:none;border:0;color:var(--banner-ink);font-size:20px;cursor:pointer;padding:6px 8px;opacity:.85}
       .home-banner{position:relative;margin:0 0 14px;border-radius:10px;overflow:hidden}
-      .home-banner img{display:block;width:100%;aspect-ratio:3.2/1;object-fit:cover}
+      .home-banner img{display:block;width:100%;aspect-ratio:2.2/1;object-fit:cover}
       .home-banner-empty{border:1.5px dashed var(--line);border-radius:10px;padding:16px;text-align:center;margin:0 0 14px}
       .home-banner-acts{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}
       .home-banner-acts button,.home-banner-empty button{border:0;border-radius:7px;padding:7px 12px;font-size:13px;cursor:pointer;background:rgba(20,24,60,.78);color:#fff}
@@ -628,6 +628,8 @@
           <div class="avatar-actions" style="justify-content:flex-start">
             <button type="button" class="avatar-btn" id="sbNoticeImgPick">＋ 添加图片</button>
             <button type="button" class="avatar-btn remove" id="sbNoticeImgRemove" hidden>去掉图片</button>
+            <button type="button" class="avatar-btn" id="homeBannerChange" hidden>换横幅图</button>
+            <button type="button" class="avatar-btn remove" id="homeBannerRemove" hidden>去掉横幅</button>
           </div>
           <input type="file" id="sbNoticeImgFile" accept="image/*" hidden />
           <img class="sbnotice-preview" id="sbNoticeImgPreview" alt="通知图片预览" hidden />
@@ -744,13 +746,6 @@
         <p class="slogan">通往知识和文化的门户。人人皆可访问。</p>
         <div class="home-banner" id="homeBanner" hidden>
           <img id="homeBannerImg" alt="首页横幅" />
-          <div class="home-banner-acts" id="homeBannerActs" hidden>
-            <button type="button" id="homeBannerChange">换横幅图</button>
-            <button type="button" id="homeBannerRemove">去掉</button>
-          </div>
-        </div>
-        <div class="home-banner-empty" id="homeBannerEmpty" hidden>
-          <button type="button" id="homeBannerSet">＋ 设置横幅图（只有始建者能看到）</button>
         </div>
         <input type="file" id="homeBannerFile" accept="image/*" hidden />
 
@@ -4021,12 +4016,13 @@
       function paintHomeBanner(){
         var founder = authIsAdmin();
         var box = document.getElementById("homeBanner");
-        var empty = document.getElementById("homeBannerEmpty");
-        if (!box || !empty) return;
+        if (!box) return;
         box.hidden = !HOME_BANNER.image;
         if (HOME_BANNER.image) document.getElementById("homeBannerImg").src = HOME_BANNER.image;
-        document.getElementById("homeBannerActs").hidden = !founder;
-        empty.hidden = !(!HOME_BANNER.image && founder);
+        var ch = document.getElementById("homeBannerChange");
+        var rm = document.getElementById("homeBannerRemove");
+        if (ch) { ch.hidden = !founder; ch.textContent = HOME_BANNER.image ? "换横幅图" : "＋ 设置横幅图"; }
+        if (rm) rm.hidden = !(founder && HOME_BANNER.image);
       }
       window.__ziyouPaintHomeBanner = paintHomeBanner;
       function homeBannerSave(data){
@@ -4042,7 +4038,6 @@
           alert("横幅图换好了，大家刷新就能看到。");
         }).catch(function(){ alert("横幅图没存上，检查网络再试。"); });
       }
-      document.getElementById("homeBannerSet").addEventListener("click", function(){ document.getElementById("homeBannerFile").click(); });
       document.getElementById("homeBannerChange").addEventListener("click", function(){ document.getElementById("homeBannerFile").click(); });
       document.getElementById("homeBannerRemove").addEventListener("click", function(){
         var s = authSession();
@@ -4850,7 +4845,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101f" defer></script>
+<script src="upload.js?v=20270101g" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
