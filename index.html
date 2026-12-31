@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101e" />
+    <link rel="stylesheet" href="upload.css?v=20270101f" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -891,8 +891,10 @@
               <button type="button" class="up-clear" id="upClearToken">清除已保存令牌</button></p>
             </div>
             <div class="up-field">
-              <label for="upFile">PDF / EPUB / TXT / DOCX / MOBI 文件（可多选，每本最大 200 MB，一次最多 20 本）</label>
-              <input type="file" id="upFile" accept=".pdf,.epub,.txt,.docx,.mobi,application/pdf,application/epub+zip,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple />
+              <div style="display:block;font-size:13.5px;font-weight:600;margin:0 0 5px">PDF / EPUB / TXT / DOCX / MOBI 文件（可多选，每本最大 200 MB，一次最多 20 本）</div>
+              <button type="button" id="upFileBtn" style="border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:14px;padding:8px 14px;cursor:pointer;min-height:38px">选择文件</button>
+              <span id="upFileName" style="font-size:13px;color:var(--muted);margin-left:6px;word-break:break-all">未选择文件</span>
+              <input type="file" id="upFile" accept=".pdf,.epub,.txt,.docx,.mobi,application/pdf,application/epub+zip,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
               <p class="hint">书多的话也可以把书压缩成一个包一次导入：
               <button type="button" class="up-zip-btn" id="upZipBtn">导入压缩包（.zip，可多选）</button>
               <input type="file" id="upZip" accept="application/zip,.zip" multiple hidden /></p>
@@ -4848,7 +4850,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101e" defer></script>
+<script src="upload.js?v=20270101f" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

@@ -409,50 +409,85 @@
   /* ---------- 工具 ---------- */
   var statusEl = $("upStatus"), submitBtn = $("upSubmit");
   function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = "up-status" + (cls ? " " + cls : ""); }
-  /* 点“上传并加进书目”后锁住选文件入口（安卓上会跳相册）。
-     真因：键盘开着点上传，键盘收起时页面上移，紧跟着的幽灵点击会落到
-     上面的选文件处；校验没过（如同名跳过）时 submitBtn 又没被 disabled，
-     选择器就被打开了。所以从点下上传那一刻起先锁 1.5 秒，校验成败都锁；
-     上传中靠 submitBtn.disabled 一直锁，传完解锁后再多锁 1.2 秒防幽灵点击。 */
+  /* 点“上传并加进书目”跳相册硬修复（v88，用户 v87 仍跳）：
+     选文件已改按钮+隐藏 input、去掉 label for 关联；点下上传的
+     pointerdown 那一刻先罩全屏拦截层 2.5 秒吃掉键盘收起/页面上移
+     带来的幽灵点击（落到哪都吃），同时全站所有 file input（含头像/
+     横幅/通知/封面等 image/*）彻底 disabled + pointer-events:none，
+     校验没过（同名跳过等）也锁；上传中一直锁，传完再罩 1.5 秒。 */
   var pickerGuardUntil = 0, pickerGuardTimer = null, pickerWasLocked = false;
+  var shieldUntil = 0, shieldStart = 0, shieldTimer = null;
+  var pickerShield = document.createElement("div");
+  pickerShield.style.cssText = "position:fixed;inset:0;z-index:99999;display:none;background:transparent;touch-action:none";
+  ["pointerdown","pointerup","click","touchstart","touchend"].forEach(function (t) {
+    pickerShield.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); }, true);
+  });
+  document.body.appendChild(pickerShield);
+  function syncShield() {
+    var now = Date.now();
+    var on = now >= shieldStart && now < shieldUntil;
+    pickerShield.style.display = on ? "block" : "none";
+    if (shieldTimer) { clearTimeout(shieldTimer); shieldTimer = null; }
+    if (now < shieldStart) shieldTimer = setTimeout(syncShield, shieldStart - now + 10);
+    else if (on) shieldTimer = setTimeout(syncShield, shieldUntil - now + 30);
+  }
   function syncPickerLock() {
     var locked = !!submitBtn.disabled || Date.now() < pickerGuardUntil;
     if (pickerWasLocked && !submitBtn.disabled && Date.now() >= pickerGuardUntil) {
-      pickerGuardUntil = Date.now() + 1200; locked = true;
+      pickerGuardUntil = Date.now() + 1500; locked = true;
+      shieldStart = Date.now(); shieldUntil = Math.max(shieldUntil, Date.now() + 1500); syncShield();
     }
     pickerWasLocked = locked;
-    ["upFile", "upZip", "upZipBtn"].forEach(function (id) {
-      var el = $(id); if (el) el.disabled = locked;
+    Array.prototype.forEach.call(document.querySelectorAll('input[type="file"]'), function (el) {
+      el.disabled = locked;
+      el.style.pointerEvents = locked ? "none" : "";
+      if (locked && document.activeElement === el) el.blur();
     });
-    if (locked) { var f = $("upFile"); if (f && document.activeElement === f) f.blur(); }
+    ["upFileBtn", "upZipBtn"].forEach(function (id) {
+      var el = $(id); if (el) { el.disabled = locked; el.style.pointerEvents = locked ? "none" : ""; }
+    });
     if (pickerGuardTimer) { clearTimeout(pickerGuardTimer); pickerGuardTimer = null; }
     if (!submitBtn.disabled && Date.now() < pickerGuardUntil) {
       pickerGuardTimer = setTimeout(function () { pickerWasLocked = false; syncPickerLock(); },
         pickerGuardUntil - Date.now() + 30);
     }
   }
-  function guardPickers(ms) {
-    pickerGuardUntil = Math.max(pickerGuardUntil, Date.now() + (ms || 1500));
-    syncPickerLock();
+  function guardPickers(ms, shieldMs, shieldDelay) {
+    var now = Date.now();
+    pickerGuardUntil = Math.max(pickerGuardUntil, now + (ms || 2500));
+    /* 拦截层晚 350ms 再罩，免得吃掉上传按钮本身那一下 click；
+       键盘收起后的幽灵点击在那之后，正好被罩住 */
+    shieldStart = now + (shieldDelay == null ? 350 : shieldDelay);
+    shieldUntil = Math.max(shieldUntil, shieldStart + (shieldMs || ms || 2500));
+    syncShield(); syncPickerLock();
   }
-  /* 锁定期内选文件入口和它的 label 一律吞掉点击，双保险 */
-  ["upFile", "upZip"].forEach(function (id) {
-    var el = $(id); if (!el) return;
-    el.addEventListener("click", function (e) {
-      if (Date.now() < pickerGuardUntil || submitBtn.disabled) { e.preventDefault(); e.stopPropagation(); }
-    }, true);
-  });
-  var upFileLabel = document.querySelector('label[for="upFile"]');
-  if (upFileLabel) upFileLabel.addEventListener("click", function (e) {
-    if (Date.now() < pickerGuardUntil || submitBtn.disabled) { e.preventDefault(); e.stopPropagation(); }
+  function pickersLocked() { return Date.now() < pickerGuardUntil || submitBtn.disabled; }
+  /* 锁定期内任何 file input 点击一律吞掉（捕获阶段，全站） */
+  document.addEventListener("click", function (e) {
+    if (pickersLocked() && e.target && e.target.type === "file") {
+      e.preventDefault(); e.stopPropagation();
+    }
   }, true);
-  /* 点下上传先锁（click 在 submit 之前），校验没过也不会跳相册 */
-  submitBtn.addEventListener("click", function () { guardPickers(1500); }, true);
-  /* 书名/作者/令牌框里按回车/键盘“继续”只收键盘，不提交、不把焦点挪到选文件 */
+  /* 选文件按钮：只有没锁时才打开隐藏 input */
+  var upFileBtn = $("upFileBtn");
+  if (upFileBtn) upFileBtn.addEventListener("click", function () {
+    if (pickersLocked()) return;
+    $("upFile").click();
+  });
+  function syncUpFileName() {
+    var el = $("upFileName"); if (!el) return;
+    var fs = $("upFile").files || [];
+    el.textContent = !fs.length ? "未选择文件"
+      : fs.length === 1 ? fs[0].name : fs.length + " 个文件";
+  }
+  /* 点下上传先罩拦截层（pointerdown 在 click/submit/键盘收起之前） */
+  ["pointerdown", "touchstart", "click"].forEach(function (t) {
+    submitBtn.addEventListener(t, function () { guardPickers(2500, 2500); }, true);
+  });
   ["upTitle", "upAuthor", "upToken"].forEach(function (id) {
     var el = $(id); if (!el) return;
     el.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { e.preventDefault(); el.blur(); }
+      if (e.key === "Enter") { e.preventDefault(); guardPickers(1500, 800, 0); el.blur(); }
     });
   });
   if (window.MutationObserver) {
@@ -1827,7 +1862,7 @@
     }
   }
   $("upFile").addEventListener("change", function () {
-    $("upFile").blur();
+    $("upFile").blur(); syncUpFileName();
     if (batchRunning) { setStatus("正在上传，等传完再选文件。", "err"); return; }
     zipFiles = null; zipQueue = null; zipPacks = null; syncUploadMode();
   });
@@ -2405,7 +2440,7 @@
   /* ---------- 上传表单提交（单本走原流程，多本走批量） ---------- */
   $("upForm").addEventListener("submit", function (e) {
     e.preventDefault();
-    guardPickers(1500);
+    guardPickers(2500, 2500);
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     var token = tokenInput.value.trim();
     var files = zipFiles || Array.prototype.slice.call($("upFile").files || []);
@@ -2467,7 +2502,7 @@
     }).then(function (entry) {
       showAddedLocally([entry]);
       setStatus("上传成功！《" + entry.title + "》已加进书目，刷新首页立刻就能看到。", "ok");
-      $("upForm").reset();
+      $("upForm").reset(); syncUpFileName();
       tokenInput.value = token;
       syncUploadMode();
     }).catch(function (err) {
