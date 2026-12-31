@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20261231e" />
+    <link rel="stylesheet" href="upload.css?v=20261231f" />
     <title>自由档案 · 公开合法书籍</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
@@ -1267,7 +1267,7 @@
       }
 
       function cardHTML(book, idx){
-        return '<button type="button" class="card" data-id="' + esc(book.id) + '" aria-label="' + esc(book.title) + '，' + esc(book.author) + '">' +
+        return '<button type="button" class="card" data-id="' + esc(book.id) + '" data-cov="' + (book.coverImg ? book.coverImg.length + ":" + esc(String(book.coverImg).slice(-12)) : "") + '" aria-label="' + esc(book.title) + '，' + esc(book.author) + '">' +
           coverHTML(book, idx) + '</button>';
       }
 
@@ -1386,6 +1386,23 @@
          回到推荐，顺序都不变，滚动位置恢复不受影响；刷新才重新随机。
          只排个人推荐，搜索/类别/书架保持原顺序。 */
       var homeRandomRank = {};
+      /* 首屏快照只垫第一下：完整书目合并进来后重新随机一次，
+         否则快照前50本名次被锁死、每次刷新都是同一批、新书永远进不了首屏
+         （2026-12-31用户视频实测刷新书不变）。用户已滚动/搜索/展开则不打扰，
+         下次刷新再随机。 */
+      var homeReshuffled = false, homeLoadAt = Date.now();
+      function reshuffleHomeOnce(){
+        if (homeReshuffled || !homeSnapRank) return false;
+        if (Date.now() - homeLoadAt > 15000) return false;
+        if (typeof navView !== "undefined" && navView !== "home") return false;
+        if ((window.scrollY || 0) > 80) return false;
+        if (state.q.trim() || state.shelfOnly || state.cat !== "all" || filtersActive()) return false;
+        if (homePager && homePager.shownCount() > PAGE_SIZE) return false;
+        homeReshuffled = true;
+        homeSnapRank = null;
+        homeRandomRank = {};
+        return true;
+      }
       function homeRandomOrder(list){
         list.forEach(function(b){
           if (homeRandomRank[b.id] == null) {
@@ -1417,7 +1434,21 @@
         }
         if (wrap) wrap.querySelector("button").addEventListener("click", function(){ appendTo(shown + PAGE_SIZE); });
         return {
-          set: function(l, keep){ list = l; shown = 0; grid.innerHTML = ""; appendTo(keep || PAGE_SIZE); },
+          set: function(l, keep){
+            /* 可见卡片没变就不重建：书目后台合并/登录状态变化都会调renderList，
+               每次清空重建50张封面就是刷新一闪一卡的来源。 */
+            var n = Math.min(keep || PAGE_SIZE, l.length);
+            var cur = grid.querySelectorAll(".card");
+            if (n > 0 && cur.length === n) {
+              var same = true;
+              for (var i = 0; i < n; i++) {
+                var cov = l[i].coverImg ? l[i].coverImg.length + ":" + String(l[i].coverImg).slice(-12) : "";
+                if (cur[i].getAttribute("data-id") !== l[i].id || (cur[i].getAttribute("data-cov") || "") !== cov) { same = false; break; }
+              }
+              if (same) { list = l; shown = n; paint(); return; }
+            }
+            list = l; shown = 0; grid.innerHTML = ""; appendTo(keep || PAGE_SIZE);
+          },
           shownCount: function(){ return shown; },
           expandToIndex: function(idx){ if (idx >= shown) appendTo(idx + PAGE_SIZE); }
         };
@@ -1445,15 +1476,20 @@
           var snapSig = found.slice(0, PAGE_SIZE).map(function(b){ return b.id; }).join(",");
           if (snapSig !== renderList._snapSig) {
             renderList._snapSig = snapSig;
-            try {
-              var snapList = found.slice(0, PAGE_SIZE);
-              var raw = JSON.stringify({ ts: Date.now(), list: snapList });
-              while (raw.length > 3200000 && snapList.length > 20) {
-                snapList = snapList.slice(0, snapList.length - 10);
-                raw = JSON.stringify({ ts: Date.now(), list: snapList });
-              }
-              if (raw.length <= 3200000) localStorage.setItem("ziyou_home_snap_v1", raw);
-            } catch (e) {}
+            /* 快照序列化可达3MB，放空闲时存，别卡在刷新渲染里 */
+            var snapList = found.slice(0, PAGE_SIZE);
+            var saveSnap = function(){
+              try {
+                var raw = JSON.stringify({ ts: Date.now(), list: snapList });
+                while (raw.length > 3200000 && snapList.length > 20) {
+                  snapList = snapList.slice(0, snapList.length - 10);
+                  raw = JSON.stringify({ ts: Date.now(), list: snapList });
+                }
+                if (raw.length <= 3200000) localStorage.setItem("ziyou_home_snap_v1", raw);
+              } catch (e) {}
+            };
+            if (window.requestIdleCallback) requestIdleCallback(saveSnap, { timeout: 3000 });
+            else setTimeout(saveSnap, 1500);
           }
         }
         /* 返回恢复滚动：点过的书还没展开就先展开到它那批，位置才够得着 */
@@ -4548,7 +4584,7 @@
         renderHistory();
       });
 
-      window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome, showUploadView: showUploadView, closeMenu: closeMenu };
+      window.__ziyou = { BOOKS: BOOKS, renderList: renderList, openBook: openBook, goHome: goHome, showUploadView: showUploadView, closeMenu: closeMenu, reshuffleHomeOnce: reshuffleHomeOnce };
       renderList();
       syncShelfBadge();
       /* 直接打开详情链接：先垫一条首页记录再进详情，返回回首页不退出。
@@ -4663,7 +4699,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20261231e" defer></script>
+<script src="upload.js?v=20261231f" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {

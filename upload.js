@@ -95,18 +95,30 @@
     } catch (e) {}
     return null;
   }
+  var lastCacheSig = "";
+  function booksSig(list) {
+    return list.length + "|" + ((list[0] || {}).id || "") + "|" + ((list[list.length - 1] || {}).id || "");
+  }
   function writeBooksCache(list, etag) {
     /* 书目已13MB，localStorage存不下（旧版直接放弃缓存，每次刷新全量重下）。
        改存 Cache Storage（配额大得多），刷新先用它立刻出全书目+封面，
-       网络回来再合并最新。localStorage只记etag和条数。 */
+       网络回来再合并最新。localStorage只记etag和条数。
+       书目没变就不重复序列化13MB写缓存（刷新卡顿来源之一），
+       靠缓存响应头里的签名判断，缓存被清掉时签名对不上会自动重写。 */
+    var sig = booksSig(list);
     try {
-      localStorage.setItem(BOOKS_CACHE_KEY, JSON.stringify({ etag: etag || "", n: list.length, ts: Date.now() }));
+      localStorage.setItem(BOOKS_CACHE_KEY, JSON.stringify({ etag: etag || "", n: list.length, sig: sig, ts: Date.now() }));
     } catch (e) {}
+    if (sig === lastCacheSig) return;
+    lastCacheSig = sig;
     if (window.caches) {
       try {
         caches.open("ziyou-books-v1").then(function (c) {
-          return c.put("books-cache.json", new Response(JSON.stringify(list),
-            { headers: { "Content-Type": "application/json" } }));
+          return c.match("books-cache.json").then(function (hit) {
+            if (hit && hit.headers.get("x-books-sig") === sig) return null;
+            return c.put("books-cache.json", new Response(JSON.stringify(list),
+              { headers: { "Content-Type": "application/json", "X-Books-Sig": sig } }));
+          });
         }).catch(function () {});
       } catch (e) {}
     }
@@ -149,17 +161,35 @@
       var savedTok = localStorage.getItem("ziyou_gh_token") || sessionStorage.getItem("ziyou_gh_token");
       if (savedTok) headers["Authorization"] = "Bearer " + savedTok;
     } catch (e) {}
-    if (catCache.etag && catCache.list) headers["If-None-Match"] = catCache.etag;
+    if (catCache.etag) headers["If-None-Match"] = catCache.etag;
     /* 先拉本站 books.json（走浏览器HTTP缓存，没变就304/直接用缓存，
        不再每次刷新先等GitHub API再下13MB）；拉到先显示，
        再后台问API有没有更新的（刚上传的书Pages还没部署时靠它补）。 */
-    var pagesFirst = fetch("books.json", {}).then(function (r) {
+    var pagesEtag = "";
+    try { pagesEtag = localStorage.getItem("ziyou_books_pages_etag") || ""; } catch (e) {}
+    var pagesFirst = fetch("books.json", {
+      cache: "no-cache",
+      headers: pagesEtag ? { "If-None-Match": pagesEtag } : {}
+    }).then(function (r) {
+      if (r.status === 304) {
+        /* 书目没变：用Cache Storage里的全书目，不再下载解析13MB */
+        var cached = catCache.list ? Promise.resolve(catCache.list) : readBooksCacheStorage();
+        return cached.then(function (list) {
+          if (!Array.isArray(list) || !list.length) throw new Error("pages 304 no cache");
+          return list;
+        });
+      }
       if (!r.ok) throw new Error("pages " + r.status);
+      var pet = r.headers.get("ETag");
+      if (pet) { try { localStorage.setItem("ziyou_books_pages_etag", pet); } catch (e) {} }
       return r.json();
     }).then(function (list) {
       if (!Array.isArray(list) || !list.length) throw new Error("pages empty");
       if (!catCache.list || list.length >= catCache.list.length) {
         catCache.list = list; writeBooksCache(list, catCache.etag);
+      } else {
+        /* Pages部署延迟时这份比本地缓存还旧：别拿旧书目覆盖/删掉新书 */
+        list = catCache.list;
       }
       /* 后台新鲜度核对：API条数更多/首尾不同才合并，不打扰当前显示 */
       timedJson(api, 8000, headers).then(function (r) {
@@ -296,7 +326,12 @@
         Z.BOOKS.forEach(function (b) { have[b.id] = 1; byId[b.id] = b; });
         extra.forEach(function (b) {
           var cur = byId[b.id];
-          if (cur && b.coverImg && cur.coverImg !== b.coverImg) { cur.coverImg = b.coverImg; changed = true; }
+          if (!cur) return;
+          ["title", "author", "cat", "rights", "year", "lang", "pages", "size",
+           "format", "pdfName", "repo", "desc", "keywords", "color", "zipped"].forEach(function (k) {
+            if (b[k] !== undefined && cur[k] !== b[k]) { cur[k] = b[k]; changed = true; }
+          });
+          if (b.coverImg && cur.coverImg !== b.coverImg) { cur.coverImg = b.coverImg; changed = true; }
         });
         var fresh = extra.filter(function (b) { return b && b.id && !have[b.id]; });
         if (fresh.length) {
@@ -304,6 +339,8 @@
           fresh.reverse().forEach(function (b) { Z.BOOKS.unshift(b); });
           changed = true;
         }
+        /* 完整书目合并后解除首屏快照锁序、重新随机（见index reshuffleHomeOnce） */
+        if (extra.length > 100 && Z.reshuffleHomeOnce && Z.reshuffleHomeOnce()) changed = true;
         if (!changed) return;
         Z.renderList();
         if (location.hash && location.hash.length > 1) Z.openBook(location.hash.slice(1));
