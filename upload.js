@@ -1000,10 +1000,10 @@
 
   /* ---------- 自动识别作者/书名（选文件后预填，用户可改） ---------- */
   var META_JUNK = /microsoft|word|excel|powerpoint|adobe|acrobat|pdfcreator|pdf creator|wps|scanner|scan|canon|epson|hp |administrator|admin|unknown|untitled|未命名|无标题|default|user|owner|creator|producer| calibre|sigil|kindle|amazon/i;
-  /* (anonymous)/佚名/无名 这类等于没识别，绝不能当书名作者，更不能拿去判重 */
+  /* (anonymous)/佚名/封面/cover 这类等于没识别，绝不能当书名作者，更不能拿去判重（识别不出回退文件名） */
   function isJunkMeta(s) {
     var t = String(s || "").toLowerCase().replace(/[\s\u3000()（）\[\]【】"'“”‘’《》·・.,，。:：;；\-—_~～/\\|]/g, "");
-    return !t || /^(anonymous|anon|unknown|unknownauthor|authorunknown|noauthor|untitled|none|null|佚名|无名|无名氏|匿名|未知|未知作者|作者未知|作者不详|不详|无作者|未命名|无标题)$/.test(t);
+    return !t || /^(anonymous|anon|unknown|unknownauthor|authorunknown|noauthor|untitled|none|null|佚名|无名|无名氏|匿名|未知|未知作者|作者未知|作者不详|不详|无作者|未命名|无标题|封面|封面页|封底|书封|扉页|版权页|目录|目录页|cover|bookcover|frontcover|backcover|titlepage|contents)$/.test(t);
   }
   function cleanMeta(s, isAuthor) {
     s = String(s || "").replace(/\s+/g, " ").trim();
