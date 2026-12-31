@@ -165,24 +165,33 @@
     /* 先拉本站 books.json（走浏览器HTTP缓存，没变就304/直接用缓存，
        不再每次刷新先等GitHub API再下13MB）；拉到先显示，
        再后台问API有没有更新的（刚上传的书Pages还没部署时靠它补）。 */
-    var pagesEtag = "";
-    try { pagesEtag = localStorage.getItem("ziyou_books_pages_etag") || ""; } catch (e) {}
-    var pagesFirst = fetch("books.json", {
-      cache: "no-cache",
-      headers: pagesEtag ? { "If-None-Match": pagesEtag } : {}
-    }).then(function (r) {
-      if (r.status === 304) {
-        /* 书目没变：用Cache Storage里的全书目，不再下载解析13MB */
-        var cached = catCache.list ? Promise.resolve(catCache.list) : readBooksCacheStorage();
-        return cached.then(function (list) {
-          if (!Array.isArray(list) || !list.length) throw new Error("pages 304 no cache");
+    /* Pages的ETag在两个源站间来回变（实测同份书目两个ETag），
+       条件请求时灵时不灵、还会逼着每次全量下载。改法：先看响应头ETag，
+       是本地缓存书目见过的ETag就取消正文、用Cache Storage里的书目，
+       不下载不解析13MB；没见过才解析，并把ETag记到这份书目名下。 */
+    var pagesEtags = { sig: "", etags: [] };
+    try { pagesEtags = JSON.parse(localStorage.getItem("ziyou_books_pages_etags") || "null") || pagesEtags; } catch (e) {}
+    var pagesFirst = fetch("books.json", {}).then(function (r) {
+      if (!r.ok) throw new Error("pages " + r.status);
+      var pet = r.headers.get("ETag") || "";
+      var cached = catCache.list ? Promise.resolve(catCache.list) : readBooksCacheStorage();
+      return cached.then(function (cachedList) {
+        if (pet && cachedList && cachedList.length &&
+            pagesEtags.sig === booksSig(cachedList) && pagesEtags.etags.indexOf(pet) >= 0) {
+          if (r.body && r.body.cancel) r.body.cancel().catch(function () {});
+          return cachedList;
+        }
+        return r.json().then(function (list) {
+          if (pet && Array.isArray(list) && list.length) {
+            var sig = booksSig(list);
+            if (pagesEtags.sig !== sig) pagesEtags = { sig: sig, etags: [] };
+            if (pagesEtags.etags.indexOf(pet) < 0) pagesEtags.etags.push(pet);
+            pagesEtags.etags = pagesEtags.etags.slice(-4);
+            try { localStorage.setItem("ziyou_books_pages_etags", JSON.stringify(pagesEtags)); } catch (e) {}
+          }
           return list;
         });
-      }
-      if (!r.ok) throw new Error("pages " + r.status);
-      var pet = r.headers.get("ETag");
-      if (pet) { try { localStorage.setItem("ziyou_books_pages_etag", pet); } catch (e) {} }
-      return r.json();
+      });
     }).then(function (list) {
       if (!Array.isArray(list) || !list.length) throw new Error("pages empty");
       if (!catCache.list || list.length >= catCache.list.length) {
