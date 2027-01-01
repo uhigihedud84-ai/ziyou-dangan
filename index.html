@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101j" />
+    <link rel="stylesheet" href="upload.css?v=20270101l" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -184,6 +184,15 @@
       .auth-field label{display:block;font-size:13.5px;font-weight:600;margin:0 0 5px}
       .auth-field input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:11px 12px;font-size:15px;font-family:inherit}
       .auth-field input:focus{outline:2px solid var(--teal);outline-offset:-1px;border-color:transparent}
+      .auth-pw-wrap{position:relative}
+      .auth-pw-wrap input{padding-right:46px}
+      .auth-eye{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);cursor:pointer;border-radius:50%;padding:0}
+      .auth-eye:hover{color:var(--ink);background:var(--chip-bg)}
+      .auth-eye svg{width:21px;height:21px;flex:none}
+      .auth-forgot{margin:-5px 0 12px;text-align:right}
+      .auth-forgot button{background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;padding:3px 1px;text-decoration:underline dashed;text-underline-offset:3px;font-family:inherit}
+      .auth-forgot button:hover{color:var(--teal-dark)}
+      .auth-forgot button[disabled]{opacity:.55;cursor:default}
       .auth-msg{font-size:13.5px;line-height:1.6;margin:0 0 12px;color:var(--err)}
       .auth-msg.ok{color:var(--ok)}
       .auth-submit{width:100%;background:var(--btn);color:#fff;border:0;border-radius:9px;padding:12px 0;font-size:15px;font-weight:600;cursor:pointer}
@@ -575,12 +584,32 @@
           </div>
           <div class="auth-field">
             <label for="authPassword">密码</label>
-            <input type="password" id="authPassword" autocomplete="current-password" placeholder="至少 6 位" />
+            <div class="auth-pw-wrap">
+              <input type="password" id="authPassword" autocomplete="current-password" placeholder="至少 6 位" />
+              <button type="button" class="auth-eye" id="authEye" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
+            </div>
           </div>
+          <p class="auth-forgot" id="authForgotLine"><button type="button" id="authForgot">忘记密码？</button></p>
           <p class="auth-msg" id="authMsg" hidden></p>
           <button type="submit" class="auth-submit" id="authSubmit">登录</button>
         </form>
         <p class="auth-switch" id="authSwitchLine">还没有账号？<button type="button" id="authSwitch">去注册</button></p>
+      </div>
+      <div id="authResetWrap" hidden>
+        <h3>设置新密码</h3>
+        <p class="auth-sub">给账号设置一个新密码，至少 6 位</p>
+        <form id="authResetForm" novalidate>
+          <div class="auth-field">
+            <label for="authNewPassword">新密码</label>
+            <div class="auth-pw-wrap">
+              <input type="password" id="authNewPassword" autocomplete="new-password" placeholder="至少 6 位" />
+              <button type="button" class="auth-eye" id="authResetEye" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
+            </div>
+          </div>
+          <p class="auth-msg" id="authResetMsg" hidden></p>
+          <button type="submit" class="auth-submit" id="authResetSubmit">保存新密码</button>
+        </form>
+        <p class="auth-switch"><button type="button" id="authResetBack">返回登录</button></p>
       </div>
       <div id="authUserWrap" hidden>
         <div class="profile-banner"></div>
@@ -2769,6 +2798,8 @@
       var authProfileSyncing = false;
       var authAvatarPending = undefined; /* undefined=没改头像，null=移除，字符串=新头像data URI */
       var authBusy = false;
+      var authResetting = false; /* 点了邮箱重置链接回来，正在设新密码 */
+      var authRecoveryToken = "";
       var authRefreshTimer = null;
       function authSession(){
         try {
@@ -3115,8 +3146,9 @@
         authCard.setAttribute("aria-hidden", authOpen ? "false" : "true");
         authBtn.setAttribute("aria-expanded", authOpen ? "true" : "false");
         var s = authSession();
-        document.getElementById("authFormWrap").hidden = !!s;
-        document.getElementById("authUserWrap").hidden = !s || authEditing || authManaging || authReviewing || authNoticing;
+        document.getElementById("authFormWrap").hidden = !!s || authResetting;
+        document.getElementById("authResetWrap").hidden = !authResetting;
+        document.getElementById("authUserWrap").hidden = !s || authResetting || authEditing || authManaging || authReviewing || authNoticing;
         document.getElementById("authEditWrap").hidden = !s || !authEditing;
         document.getElementById("authAdminWrap").hidden = !s || !authManaging || !authCanManageUsers(s);
         document.getElementById("authReviewWrap").hidden = !s || !authReviewing || !authCanReview(s);
@@ -3158,6 +3190,8 @@
         document.getElementById("authSubmit").textContent = authBusy ? "请稍等…" : (login ? "登录" : "注册");
         document.getElementById("authSubmit").disabled = authBusy;
         document.getElementById("authPassword").setAttribute("autocomplete", login ? "current-password" : "new-password");
+        document.getElementById("authForgotLine").hidden = !login;
+        document.getElementById("authForgot").disabled = authBusy;
         var sw = document.getElementById("authSwitchLine");
         sw.firstChild.textContent = login ? "还没有账号？" : "已经有账号了？";
         document.getElementById("authSwitch").textContent = login ? "去注册" : "去登录";
@@ -3219,6 +3253,81 @@
       document.getElementById("authSwitch").addEventListener("click", function(){
         authMode = authMode === "login" ? "signup" : "login";
         authSetMsg(""); paintAuth();
+      });
+
+      var EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
+      var EYE_SHUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 16"/><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.2 3.7M6 8.2A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.6"/><path d="M9.9 9.9a3.2 3.2 0 0 0 4.2 4.2"/></svg>';
+      function wireEye(btnId, inputId){
+        var btn = document.getElementById(btnId), inp = document.getElementById(inputId);
+        if (!btn || !inp) return;
+        btn.addEventListener("click", function(){
+          var show = inp.type === "password";
+          inp.type = show ? "text" : "password";
+          btn.innerHTML = show ? EYE_SHUT : EYE_OPEN;
+          btn.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+          btn.setAttribute("aria-pressed", show ? "true" : "false");
+          btn.title = show ? "隐藏密码" : "显示密码";
+          inp.focus();
+        });
+      }
+      wireEye("authEye", "authPassword");
+      wireEye("authResetEye", "authNewPassword");
+      /* 忘记密码：发重置邮件到注册邮箱，点邮件链接回来设新密码 */
+      document.getElementById("authForgot").addEventListener("click", function(){
+        if (authBusy) return;
+        var email = document.getElementById("authEmail").value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+          authSetMsg("先在上面填好注册用的邮箱，再点忘记密码。");
+          document.getElementById("authEmail").focus();
+          return;
+        }
+        authBusy = true; authSetMsg(""); paintAuth();
+        var back = location.origin + location.pathname;
+        authFetch("/auth/v1/recover?redirect_to=" + encodeURIComponent(back), { email: email }).then(function(r){
+          authBusy = false; paintAuth();
+          if (r.ok){
+            authSetMsg("重置邮件已发到 " + email + "，去邮箱点链接回来设置新密码。没看到就翻一下垃圾邮件。", true);
+          } else {
+            authSetMsg(authErrorText(r, "login"));
+          }
+        }).catch(function(){
+          authBusy = false; paintAuth();
+          authSetMsg("连不上登录服务器，检查一下网络再试。国内不开代理时也可能连不上，可以换个网络试试。");
+        });
+      });
+      function authResetMsgShow(t, ok){
+        var m = document.getElementById("authResetMsg");
+        m.textContent = t || ""; m.hidden = !t; m.classList.toggle("ok", !!ok);
+      }
+      document.getElementById("authResetForm").addEventListener("submit", function(e){
+        e.preventDefault();
+        if (authBusy) return;
+        var pw = document.getElementById("authNewPassword").value;
+        if (!pw || pw.length < 6){ authResetMsgShow("新密码至少要 6 位。"); return; }
+        if (!authRecoveryToken){ authResetMsgShow("重置链接已失效，回登录页重新点忘记密码发一封。"); return; }
+        authBusy = true;
+        var btn = document.getElementById("authResetSubmit");
+        btn.disabled = true; btn.textContent = "请稍等…";
+        authFetch("/auth/v1/user", { password: pw }, authRecoveryToken, "PUT").then(function(r){
+          authBusy = false; btn.disabled = false; btn.textContent = "保存新密码";
+          if (r.ok){
+            authRecoveryToken = "";
+            document.getElementById("authNewPassword").value = "";
+            authResetting = false;
+            authClearSession(); paintAuthBtn();
+            authMode = "login";
+            paintAuth();
+            authSetMsg("新密码设置好了，用新密码登录就行。", true);
+          } else {
+            authResetMsgShow("设置没成功，链接可能过期了。回登录页重新点忘记密码发一封再试。");
+          }
+        }).catch(function(){
+          authBusy = false; btn.disabled = false; btn.textContent = "保存新密码";
+          authResetMsgShow("连不上登录服务器，检查一下网络再试。");
+        });
+      });
+      document.getElementById("authResetBack").addEventListener("click", function(){
+        authResetting = false; authRecoveryToken = ""; authMode = "login"; paintAuth();
       });
       document.getElementById("authForm").addEventListener("submit", function(e){
         e.preventDefault();
@@ -3597,6 +3706,16 @@
       });
       /* 给以后审核/限额功能留的入口：当前登录用户（没登录返回 null） */
       window.ziyouAuthUser = function(){ var s = authSession(); return s ? s.user : null; };
+      window.__ziyouStartReset = function(token){
+        authRecoveryToken = token;
+        authResetting = true;
+        authEditing = false; authManaging = false; authReviewing = false; authNoticing = false;
+        if (!authOpen){
+          authOpen = true;
+          try { history.pushState({ ziyouNav: 1, view: navView, id: navBookId, depth: navDepth, auth: 1 }, "", location.pathname + location.search); } catch (e) {}
+        }
+        paintAuth();
+      };
       paintAuthBtn();
       (function(){
         var s = authSession();
@@ -4947,7 +5066,18 @@
         });
       });
       if (document.getElementById("q").value) { state.q = document.getElementById("q").value; renderList(); }
-      var initId = location.hash && location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : "";
+      /* 邮箱重置链接回来：#access_token=...&type=recovery，先拦下设新密码，
+         别把这串当书 id 打开。令牌只留在内存，用完清掉，地址栏也抹掉。 */
+      var recoveryHash = (location.hash || "").slice(1);
+      if (recoveryHash.indexOf("type=recovery") >= 0 && recoveryHash.indexOf("access_token=") >= 0){
+        var rp = {};
+        recoveryHash.split("&").forEach(function(kv){
+          var i = kv.indexOf("=");
+          if (i > 0) rp[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
+        });
+        if (rp.access_token && window.__ziyouStartReset) window.__ziyouStartReset(rp.access_token);
+      }
+      var initId = location.hash && location.hash.length > 1 && location.hash.indexOf("access_token=") < 0 ? decodeURIComponent(location.hash.slice(1)) : "";
       try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
       if (["library","history","cats","request","fix","upload","pubUpload"].indexOf(initId) >= 0){
         /* 刷新停在当前页：垫首页记录，返回仍回首页 */
@@ -5043,7 +5173,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101j" defer></script>
+<script src="upload.js?v=20270101l" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
