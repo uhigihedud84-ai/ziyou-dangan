@@ -65,8 +65,18 @@ cat: CAT_LABEL[b.cat] || b.cat || "",
 desc: String(b.desc || "").slice(0, 220)
 };
 }
+/* 站内详情没有 hashchange 路由，只改 #书id 不会跳；
+   必须调 index.html 暴露的 window.__ziyou.openBook(id) */
+function openBookCard(id, win) {
+if (win.__ziyou && typeof win.__ziyou.openBook === "function") {
+win.__ziyou.openBook(id);
+return true;
+}
+win.location.hash = "#" + id;
+return false;
+}
 if (typeof module!== "undefined" && module.exports) {
-module.exports = { norm: norm, queryTerms: queryTerms, scoreBook: scoreBook, matchBooks: matchBooks, slim: slim};
+module.exports = { norm: norm, queryTerms: queryTerms, scoreBook: scoreBook, matchBooks: matchBooks, slim: slim, openBookCard: openBookCard};
 return;
 }
 
@@ -187,7 +197,19 @@ var a = document.createElement("a");
 a.className = "zai-card"; a.href = "#" + b.id;
 a.innerHTML = "<b>《" + esc(b.title) + "》</b>" + esc(b.author || "") +
 (b.cat? " · " + esc(CAT_LABEL[b.cat] || b.cat): "");
-a.addEventListener("click", function () { panel.hidden = true;});
+a.addEventListener("click", function (e) {
+e.preventDefault();
+panel.hidden = true;
+var opened = openBookCard(b.id, window);
+if (opened) {
+// 书刚加进站、首页书目还没合并时 openBook 找不到书会静默不动；
+// 详情没打开就带 #书id 刷新，走初始化路由进详情
+setTimeout(function () {
+var dv = document.getElementById("detailView");
+if (!dv || dv.hidden) { location.hash = "#" + b.id; location.reload();}
+}, 80);
+}
+});
 wrap.appendChild(a);
 });
 div.appendChild(wrap);
