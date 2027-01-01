@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101m" />
+    <link rel="stylesheet" href="upload.css?v=20270101n" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -1894,11 +1894,11 @@
               '<span id="shelfBtnText">' + (inShelf ? "已加入书架，点此移出" : "加入书架") + '</span>' +
               '<span aria-hidden="true">▾</span></button>' +
             '<div class="dl-row">' +
-              '<a class="dl-main" data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
+              '<a class="dl-main" data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '" data-size="' + esc(book.size||"") + '">' + ICON.download + fmtLabel + '，' + esc(book.size) + '</a>' +
               '<button type="button" class="dl-menu-btn" id="dlMenuBtn" aria-label="更多下载选项" aria-expanded="false">⋮</button>' +
               '<div class="dl-menu" id="dlMenu" hidden>' +
-                '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
-                (fmt !== "pdf" ? '' : '<a href="' + esc(book.pdf) + '" data-native="1" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '">' + ICON.file + '在浏览器打开 PDF</a>') +
+                '<a data-book-id="' + esc(book.id) + '" href="' + esc(book.pdf) + '" download="' + esc(book.pdfName) + '" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '" data-size="' + esc(book.size||"") + '">' + ICON.download + '下载 ' + fmtLabel + '（' + esc(book.size) + '）</a>' +
+                (fmt !== "pdf" ? '' : '<a href="' + esc(book.pdf) + '" data-native="1" data-zipped="' + (book.zipped?1:0) + '" data-parts="' + (book.parts||0) + '" data-raw="' + (book.partRaw?1:0) + '" data-repo="' + esc(book.repo||"") + '" data-size="' + esc(book.size||"") + '">' + ICON.file + '在浏览器打开 PDF</a>') +
                 '<a href="' + esc(book.sourceUrl) + '" target="_blank" rel="noopener">' + ICON.shield + '去来源网站（' + esc(book.sourceLabel) + '）</a>' +
               '</div>' +
             '</div>' +
@@ -1993,6 +1993,13 @@
           syncShelfBadge();
           renderList();
         });
+        /* 详情页先后台预载阅读器库，点在线阅读时不用再等库下载 */
+        setTimeout(function(){
+          try {
+            if (fmt === "epub") loadEpubLibs().catch(function(){});
+            else if (fmt === "docx") loadMammoth().catch(function(){});
+          } catch (e) {}
+        }, 600);
         var epubBtn = document.getElementById("epubReadBtn");
         if (epubBtn) epubBtn.addEventListener("click", function(){ trackRead(book); openEpubReader(book, epubBtn); });
         var pdfBtn = document.getElementById("pdfReadBtn");
@@ -2142,40 +2149,98 @@
         if (/^https?:\/\//.test(path)) return [path];
         var enc = path.split("/").map(encodeURIComponent).join("/");
         var r = (repo && repo !== "ziyou-dangan") ? repo : "ziyou-dangan";
+        /* 顺序按实测排：raw/gcore 先行；statically 近期对分片仓回 403，放后面兜底。
+           2027-01-01 用户报进度停 0%：旧顺序第一路常是慢/挂的路，又等 4 秒才加路。 */
         var mirrors = [
-          "https://cdn.statically.io/gh/uhigihedud84-ai/" + r + "@main/" + enc,
+          "https://raw.githubusercontent.com/uhigihedud84-ai/" + r + "/main/" + enc,
           "https://gcore.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
           "https://testingcf.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
           "https://fastly.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
-          "https://cdn.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc,
-          "https://raw.githubusercontent.com/uhigihedud84-ai/" + r + "/main/" + enc
+          "https://cdn.statically.io/gh/uhigihedud84-ai/" + r + "@main/" + enc,
+          "https://cdn.jsdelivr.net/gh/uhigihedud84-ai/" + r + "@main/" + enc
         ];
         return r === "ziyou-dangan" ? [path].concat(mirrors) : mirrors;
+      };
+      /* 书大小字符串 -> 字节，给没有 Content-Length 的镜像当进度分母
+         （jsDelivr 对 TXT 回 gzip 且不给长度，旧代码 if(total) 才报进度，
+          于是整本下完前一直停 0%，这是用户报的「进度不走」主因）。 */
+      window.__sizeBytes = function(size){
+        var m = String(size || "").match(/([\d.]+)\s*(KB|MB|GB)/i);
+        if (!m) return 0;
+        return Math.round(parseFloat(m[1]) * ({ KB: 1024, MB: 1048576, GB: 1073741824 })[m[2].toUpperCase()]);
       };
       window.__fetchBytes = function(path, onProgress, opts){
         opts = opts || {};
         var sources = window.__bookSources(path, opts.repo);
+        var expected = opts.expectedBytes || 0;
+        var startedAt = Date.now();
+        var report = function(got, total, note){
+          if (onProgress) onProgress(got, total || expected, null, note || "");
+        };
+        report(0, expected, "连接中");
+        /* 本机缓存：同一本书第二次打开直接用上次拉齐的字节（<=25MB 直存书），
+           不再整本重下。路径带唯一 id，换书不会串；校验不过就丢弃重拉。 */
+        var cacheKey = null;
+        try {
+          if ("caches" in window && !/\.b64($|\?)/.test(path) && !/^https?:\/\//.test(path)
+              && (!expected || expected <= 25 * 1048576))
+            cacheKey = "https://ziyou-cache.invalid/" + (opts.repo || "ziyou-dangan") + "/" + path;
+        } catch (e) {}
+        var fromCache = cacheKey ? caches.open("ziyou-books-v1").then(function(c){
+          return c.match(cacheKey);
+        }).then(function(hit){
+          if (!hit) return null;
+          return hit.arrayBuffer().then(function(buf){
+            if (opts.validate && !opts.validate(buf)) return null;
+            report(buf.byteLength, buf.byteLength, "本机缓存");
+            return { buf: buf, url: "cache" };
+          });
+        }).catch(function(){ return null; }) : Promise.resolve(null);
+        var saveCache = function(buf){
+          if (!cacheKey || buf.byteLength > 25 * 1048576) return;
+          try {
+            caches.open("ziyou-books-v1").then(function(c){
+              return c.put(cacheKey, new Response(buf));
+            }).catch(function(){});
+          } catch (e) {}
+        };
         var attempt = function(url, state, ctrls){
           return new Promise(function(resolve, reject){
             var ctrl = ("AbortController" in window) ? new AbortController() : null;
             if (ctrls) ctrls.push(ctrl);
-            var stall = null, done = false;
+            var stall = null, got = 0, checkedHead = false;
             var arm = function(){
               if (stall) clearTimeout(stall);
-              stall = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 9000);
+              /* 7 秒没新数据就掐掉这条路换下一条，不无限挂在 0% */
+              stall = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 7000);
             };
             arm();
             fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function(r){
               if (!r.ok) throw new Error(r.status);
               var total = parseInt(r.headers.get("content-length") || "0", 10) || 0;
+              /* gzip 时 content-length 是压缩后大小、got 是解压后字节，分母会偏小；
+                 有书目大小时优先用它，进度不冲过头也不倒退。 */
+              if (expected && total && total < expected * 0.6) total = expected;
               if (!r.body || !r.body.getReader) return r.arrayBuffer();
-              var reader = r.body.getReader(), chunks = [], got = 0;
+              var reader = r.body.getReader(), chunks = [];
               var pump = function(){
                 return reader.read().then(function(x){
                   if (x.done) return;
                   arm();
+                  if (!checkedHead){
+                    checkedHead = true;
+                    /* 首字节校验：镜像回垃圾页立刻弃路，不等整本下完才发现 */
+                    if (opts.validateHead && !opts.validateHead(x.value)){
+                      if (ctrl) ctrl.abort();
+                      throw new Error("bad head");
+                    }
+                  }
                   chunks.push(x.value); got += x.value.byteLength;
-                  if (got > state.best){ state.best = got; if (onProgress) onProgress(got, total, url); }
+                  if (got > state.best){
+                    state.best = got; state.bestTotal = total || expected;
+                    state.lastProgressAt = Date.now();
+                    report(got, state.bestTotal);
+                  }
                   return pump();
                 });
               };
@@ -2185,10 +2250,8 @@
                 return out.buffer;
               });
             }).then(function(buf){
-              /* 内容校验：镜像有时回200但正文是几字节的错误提示（jsDelivr对docx就这样），
-                 不校验就会拿垃圾文件去打开、阅读器白屏。校验不过算这条路失败，换下一条。 */
               if (opts.validate && !opts.validate(buf)) throw new Error("bad content");
-              done = true; if (stall) clearTimeout(stall);
+              if (stall) clearTimeout(stall);
               resolve({ buf: buf, url: url });
             }, function(e){
               if (stall) clearTimeout(stall);
@@ -2198,39 +2261,69 @@
         };
         var race = function(){
           return new Promise(function(resolve, reject){
-            var state = { best: 0 }, ctrls = [], settled = false, fails = 0, started = 0;
+            var state = { best: 0, bestTotal: expected, lastProgressAt: Date.now() };
+            var ctrls = [], settled = false, fails = 0, started = 0, timers = [];
+            var finish = function(fn, val){
+              if (settled) return; settled = true;
+              timers.forEach(clearTimeout); clearInterval(beat);
+              ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} });
+              fn(val);
+            };
             var launch = function(i){
               if (settled || i >= sources.length) return;
               started++;
-              var st = state;
-              attempt(sources[i], st, ctrls).then(function(x){
-                if (settled) return;
-                settled = true;
-                ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} });
-                resolve(x);
+              attempt(sources[i], state, ctrls).then(function(x){
+                finish(resolve, x);
               }, function(){
                 fails++;
-                if (!settled && fails >= sources.length) reject(new Error("all sources failed"));
-                else if (!settled && started < sources.length) launch(started);
+                if (settled) return;
+                if (started < sources.length) launch(started); /* 失败立刻补下一条路 */
+                else if (fails >= started) finish(reject, new Error("all sources failed"));
               });
             };
-            /* 先只开本站+statically 两路：多路同时下大文件在慢网下互相抢带宽，
-               反而谁都下不完。4 秒还没进展再加路，失败也自动补路（见上面 catch）。 */
-            /* 只先开第一路：两路同时下整本书在慢网下互相抢带宽、谁都下不完。
-               第一路4秒还没下到256KB再加第二路，10秒还慢再加，20秒全开。 */
+            /* 心跳：没字节时也每秒报一次已等秒数，0% 不再像死了一样；
+               12 秒还没下到 64KB 就把所有路全开。 */
+            var beat = setInterval(function(){
+              if (settled) return;
+              var waited = Math.round((Date.now() - startedAt) / 1000);
+              report(state.best, state.bestTotal,
+                state.best ? "" : "连接中，已等 " + waited + " 秒");
+              if (waited >= 12 && state.best < 65536)
+                while (started < sources.length) launch(started);
+            }, 1000);
+            /* 先开两路（本站/raw 或 raw/gcore），2.5 秒没进展加第三路，
+               8 秒还慢再加，15 秒全开。不再旧版等 4/10/20 秒。 */
             launch(0);
-            setTimeout(function(){ if (!settled && state.best < 262144 && started < sources.length) launch(started); }, 4000);
-            setTimeout(function(){ if (!settled && state.best < 1048576 && started < sources.length) launch(started); }, 10000);
-            setTimeout(function(){ if (!settled) { while (started < sources.length) launch(started); } }, 20000);
-            setTimeout(function(){
-              if (!settled){ settled = true; ctrls.forEach(function(c){ try { c && c.abort(); } catch (e) {} }); reject(new Error("timeout")); }
-            }, opts.timeoutMs || 150000);
+            if (sources.length > 1) launch(1);
+            timers.push(setTimeout(function(){
+              if (!settled && state.best < 262144 && started < sources.length) launch(started);
+            }, 2500));
+            timers.push(setTimeout(function(){
+              if (!settled && state.best < 1048576 && started < sources.length) launch(started);
+            }, 8000));
+            timers.push(setTimeout(function(){
+              if (!settled) while (started < sources.length) launch(started);
+            }, 15000));
+            /* 总时限按书大小给，但有上限；到时明确失败，不无限转。
+               旧版 150 秒一轮再整轮重试，最长约 5 分钟才报错。 */
+            var limit = opts.timeoutMs ||
+              Math.min(240000, Math.max(75000, 45000 + (expected / 1048576) * 6000));
+            timers.push(setTimeout(function(){
+              finish(reject, new Error("timeout"));
+            }, limit));
           });
         };
-        if (opts.noRetry) return race();
-        return race().catch(function(){
-          /* 刚上传还没同步时等2秒再竞速一轮 */
-          return new Promise(function(res){ setTimeout(res, 2000); }).then(race);
+        return fromCache.then(function(hit){
+          if (hit) return hit;
+          var t0 = Date.now();
+          return race().then(function(x){ saveCache(x.buf); return x; }).catch(function(e){
+            /* 只在失败得快时重试一轮（刚上传未同步那种）；已经等很久就直接报错，
+               让用户点重试，不再默默再转一轮。 */
+            if (opts.noRetry || Date.now() - t0 > 25000) throw e;
+            report(0, expected, "换路重试中");
+            return new Promise(function(res){ setTimeout(res, 1000); }).then(race)
+              .then(function(x){ saveCache(x.buf); return x; });
+          });
         });
       };
       /* 只探哪条路通（Range 0-0），给打开 PDF 本身选最快源 */
@@ -2243,7 +2336,7 @@
               if (settled) return;
               var ctrl = ("AbortController" in window) ? new AbortController() : null;
               ctrls.push(ctrl);
-              var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 8000) : null;
+              var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 6000) : null;
               fetch(url, { headers: { Range: "bytes=0-0" }, signal: ctrl ? ctrl.signal : undefined })
                 .then(function(r){
                   if (timer) clearTimeout(timer);
@@ -2257,7 +2350,7 @@
                   if (timer) clearTimeout(timer);
                   if (++fails >= 5 && !settled) reject(new Error("probe failed"));
                 });
-            }, i * 700);
+            }, i * 400);
           });
         });
       };
@@ -2327,7 +2420,7 @@
         };
         var probe = function(p){
           return Promise.race([window.__probeSource(p, repo),
-            new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("probe timeout")); }, 10000); })]);
+            new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("probe timeout")); }, 7000); })]);
         };
         return new Promise(function(resolve, reject){
           var done = false, fails = 0;
@@ -2387,7 +2480,7 @@
           var url = urls[i++];
           return new Promise(function(resolve, reject){
             var sc = document.createElement("script");
-            var timer = setTimeout(function(){ sc.remove(); reject(new Error("lib timeout")); }, 9000);
+            var timer = setTimeout(function(){ sc.remove(); reject(new Error("lib timeout")); }, 6000);
             sc.async = false; /* 并行下载、按插入顺序执行，epub.js 依赖的 JSZip 先就位 */
             sc.src = url;
             sc.onload = function(){ clearTimeout(timer); window[globalName] ? resolve(window[globalName]) : reject(new Error("no global")); };
@@ -2431,24 +2524,65 @@
           return true;
         };
       }
+      function validHead(fmt){
+        return function(u){
+          if (!u || u.byteLength < 4) return true; /* 太小先不判 */
+          if (fmt === "pdf") return u[0] === 0x25 && u[1] === 0x50 && u[2] === 0x44 && u[3] === 0x46;
+          if (fmt === "epub" || fmt === "docx") return u[0] === 0x50 && u[1] === 0x4B;
+          return true;
+        };
+      }
+      /* 进度标签：有分母显示百分比（单调不倒退、首字节后至少 1%），
+         没分母显示已下载 MB；连接阶段带已等秒数，0% 不假死。 */
+      function progressLabel(prefix, pct, got, note){
+        if (pct != null) return prefix + pct + "%" + (note ? " " + note : "");
+        if (got) return prefix + "已下载 " + (got / 1048576).toFixed(1) + " MB";
+        return prefix + (note || "连接中");
+      }
+      window.__progressLabel = progressLabel;
       /* 把一本 EPUB 的文件拉齐成 ArrayBuffer：直存/分片/旧存三条路 */
       function fetchEpubBytes(book, onPct){
         var path = book.pdf || book.readUrl || "";
+        var expected = window.__sizeBytes(book.size);
+        var lastPct = 0;
+        var emit = function(pct, got, note){
+          if (pct != null){
+            pct = Math.max(lastPct, Math.min(99, pct));
+            if (got > 0 && pct < 1) pct = 1;
+            lastPct = pct;
+          }
+          if (onPct) onPct(pct, got || 0, note || "");
+        };
         if (/\.b64$/.test(path) && book.partRaw && book.parts){
           var baseR = path.replace(/\.b64$/, ""), nR = book.parts;
-          var bufs = new Array(nR), doneParts = 0, nx = 0;
+          var bufs = new Array(nR), nx = 0;
+          var partGot = new Array(nR).fill(0), partTot = new Array(nR).fill(0);
+          var emitParts = function(note){
+            var g = 0, t = 0;
+            for (var i = 0; i < nR; i++){ g += partGot[i]; t += partTot[i] || 8388608; }
+            emit(t ? Math.round(g / t * 100) : null, g, note);
+          };
           var worker = function(){
             if (nx >= nR) return Promise.resolve();
             var i = nx++;
-            return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
-              if (onPct) onPct(Math.min(99, Math.round((doneParts + (total ? got / total : 0)) / nR * 100)));
-            }, { repo: book.repo }).then(function(x){
-              bufs[i] = x.buf; doneParts++;
-              if (onPct) onPct(Math.min(99, Math.round(doneParts / nR * 100)));
+            var tryPart = function(attemptNo){
+              return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total, _u, note){
+                partGot[i] = Math.max(partGot[i], got);
+                if (total) partTot[i] = total;
+                emitParts(note);
+              }, { repo: book.repo, expectedBytes: 8388608 }).catch(function(e){
+                if (attemptNo < 1) return tryPart(attemptNo + 1); /* 单片失败只重试这片 */
+                throw e;
+              });
+            };
+            return tryPart(0).then(function(x){
+              bufs[i] = x.buf; partGot[i] = x.buf.byteLength; partTot[i] = x.buf.byteLength;
+              emitParts("");
               return worker();
             });
           };
-          return Promise.all([worker(), worker()]).then(function(){
+          /* 3 片并行（旧版 2 片），大书少等一轮 */
+          return Promise.all([worker(), worker(), worker()]).then(function(){
             var total = 0; bufs.forEach(function(b){ total += b.byteLength; });
             var out = new Uint8Array(total), off = 0;
             bufs.forEach(function(b){ out.set(new Uint8Array(b), off); off += b.byteLength; });
@@ -2456,13 +2590,16 @@
           });
         }
         if (/\.b64$/.test(path)){
-          return window.__fetchLegacyB64(path, function(pct){
-            if (onPct && pct != null) onPct(pct);
+          return window.__fetchLegacyB64(path, function(pct, bytes, note){
+            emit(pct, bytes, note);
           }, book.repo).then(function(t){ return window.__b64ToBytes(t).buffer; });
         }
-        return window.__fetchBytes(path, function(got, total){
-          if (onPct && total) onPct(Math.min(99, Math.round(got / total * 100)));
-        }, { repo: book.repo, validate: book.zipped ? validBookBytes("epub") : validBookBytes(bookFormat(book)) }).then(function(x){
+        return window.__fetchBytes(path, function(got, total, _u, note){
+          var denom = total || expected;
+          emit(denom ? Math.round(got / denom * 100) : null, got, note);
+        }, { repo: book.repo, expectedBytes: expected,
+             validate: book.zipped ? validBookBytes("epub") : validBookBytes(bookFormat(book)),
+             validateHead: validHead(book.zipped ? "epub" : bookFormat(book)) }).then(function(x){
           return book.zipped ? window.__ziyouUnzipBytes(x.buf) : x.buf;
         });
       }
@@ -2480,13 +2617,19 @@
         var done = function(){ erOpening = false; if (btn) btn.innerHTML = orig; };
         var fail = function(msg){
           done();
-          erMsg(msg || "这本书没打开：网络没拉到文件。刚上传的书等几分钟再试；老书换个网络重试，或点下方 EPUB 按钮下载到设备看。");
+          var v = document.getElementById("erView");
+          if (v){
+            v.innerHTML = '<p class="er-msg">' + esc(msg || "这本书没打开：网络没拉到文件。刚上传的书等几分钟再试；老书换个网络重试，或点下方 EPUB 按钮下载到设备看。") + '</p>'
+              + '<p class="er-msg"><button type="button" id="erRetry" style="padding:10px 26px;border:0;border-radius:999px;background:#0f766e;color:#fff;font-size:15px">重试打开</button></p>';
+            var rb = document.getElementById("erRetry");
+            if (rb) rb.addEventListener("click", function(){ openEpubReader(book, btn, { fromHistory: true }); });
+          }
         };
-        erMsg("正在打开… 0%");
-        setLabel("正在准备 0%");
-        Promise.all([loadEpubLibs(), fetchEpubBytes(book, function(pct){
-          erMsg("正在打开… " + pct + "%");
-          setLabel("正在准备 " + pct + "%");
+        erMsg("正在打开… 连接中");
+        setLabel("正在准备 连接中");
+        Promise.all([loadEpubLibs(), fetchEpubBytes(book, function(pct, got, note){
+          erMsg(progressLabel("正在打开… ", pct, got, note));
+          setLabel(progressLabel("正在准备 ", pct, got, note));
         })]).then(function(res){
           var buf = res[1];
           if (!buf || buf.byteLength < 100) throw new Error("empty epub");
@@ -2544,11 +2687,11 @@
         var view = document.getElementById("trView");
         var orig = btn ? btn.innerHTML : "";
         var done = function(){ trOpening = false; if (btn) btn.innerHTML = orig; };
-        view.innerHTML = '<p class="er-msg">正在打开… 0%</p>';
-        if (btn) btn.innerHTML = "正在准备 0%";
-        fetchEpubBytes(book, function(pct){
-          view.innerHTML = '<p class="er-msg">正在打开… ' + pct + '%</p>';
-          if (btn) btn.innerHTML = "正在准备 " + pct + "%";
+        view.innerHTML = '<p class="er-msg">正在打开… 连接中</p>';
+        if (btn) btn.innerHTML = "正在准备 连接中";
+        fetchEpubBytes(book, function(pct, got, note){
+          view.innerHTML = '<p class="er-msg">' + esc(progressLabel("正在打开… ", pct, got, note)) + '</p>';
+          if (btn) btn.innerHTML = progressLabel("正在准备 ", pct, got, note);
         }).then(function(buf){
           if (!buf || buf.byteLength < 1) throw new Error("empty");
           if (fmt === "docx"){
@@ -2563,7 +2706,10 @@
         }).then(function(){ done(); view.scrollTop = 0; })
         .catch(function(){
           done();
-          view.innerHTML = '<p class="er-msg">这本书没打开：网络没拉到文件或格式解析失败。刚上传的书等几分钟再试，或点下方按钮下载到设备看。</p>';
+          view.innerHTML = '<p class="er-msg">这本书没打开：网络没拉到文件或格式解析失败。刚上传的书等几分钟再试，或点下方按钮下载到设备看。</p>'
+            + '<p class="er-msg"><button type="button" id="trRetry" style="padding:10px 26px;border:0;border-radius:999px;background:#0f766e;color:#fff;font-size:15px">重试打开</button></p>';
+          var rb = document.getElementById("trRetry");
+          if (rb) rb.addEventListener("click", function(){ openTxtReader(book, btn, { fromHistory: true }); });
         });
       }
       document.getElementById("trClose").addEventListener("click", function(){
@@ -2604,8 +2750,11 @@
         var path = book.pdf || book.readUrl || "";
         if (book.zipped){
           var origZ = btn ? btn.innerHTML : "";
-          if (btn) btn.innerHTML = "正在准备…";
-          window.__fetchBytes(path, null, { repo: book.repo, validate: validBookBytes("epub") }).then(function(x){
+          if (btn) btn.innerHTML = "正在准备 连接中";
+          window.__fetchBytes(path, function(got, total, _u, note){
+            var denom = total || window.__sizeBytes(book.size);
+            if (btn) btn.innerHTML = progressLabel("正在准备 ", denom ? Math.min(99, Math.round(got / denom * 100)) : null, got, note);
+          }, { repo: book.repo, expectedBytes: window.__sizeBytes(book.size), validate: validBookBytes("epub"), validateHead: validHead("epub") }).then(function(x){
             return window.__ziyouUnzipBytes(x.buf);
           }).then(function(buf){
             if (btn) btn.innerHTML = origZ;
@@ -2627,20 +2776,36 @@
           /* 分片大书：竞速逐片拉，按钮显示百分比，拼好在本页打开 PDF（返回回详情）。
              blob 在新窗口打开在安卓/苹果上常白屏，所以不用新窗口。 */
           var baseR = path.replace(/\.b64$/, ""), nR = book.parts;
-          var bufs = new Array(nR), doneParts = 0, nx = 0;
-          setLabel("正在准备 0%");
+          var bufs = new Array(nR), nx = 0, lastPct = 0;
+          var partGot = new Array(nR).fill(0), partTot = new Array(nR).fill(0);
+          var emitParts = function(note){
+            var g = 0, t = 0;
+            for (var i = 0; i < nR; i++){ g += partGot[i]; t += partTot[i] || 8388608; }
+            var pct = t ? Math.max(lastPct, Math.min(99, Math.round(g / t * 100))) : null;
+            if (pct != null) lastPct = pct;
+            setLabel(progressLabel("正在准备 ", pct, g, note));
+          };
+          setLabel("正在准备 连接中");
           var worker = function(){
             if (nx >= nR) return Promise.resolve();
             var i = nx++;
-            return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total){
-              setLabel("正在准备 " + Math.min(99, Math.round((doneParts + (total ? got / total : 0)) / nR * 100)) + "%");
-            }, { repo: book.repo }).then(function(x){
-              bufs[i] = x.buf; doneParts++;
-              setLabel("正在准备 " + Math.min(99, Math.round(doneParts / nR * 100)) + "%");
+            var tryPart = function(attemptNo){
+              return window.__fetchBytes(baseR + "." + (i + 1) + ".b64", function(got, total, _u, note){
+                partGot[i] = Math.max(partGot[i], got);
+                if (total) partTot[i] = total;
+                emitParts(note);
+              }, { repo: book.repo, expectedBytes: 8388608 }).catch(function(e){
+                if (attemptNo < 1) return tryPart(attemptNo + 1);
+                throw e;
+              });
+            };
+            return tryPart(0).then(function(x){
+              bufs[i] = x.buf; partGot[i] = x.buf.byteLength; partTot[i] = x.buf.byteLength;
+              emitParts("");
               return worker();
             });
           };
-          Promise.all([worker(), worker()]).then(function(){
+          Promise.all([worker(), worker(), worker()]).then(function(){
             if (btn) btn.innerHTML = orig;
             window.location = URL.createObjectURL(new Blob(bufs, { type: "application/pdf" }));
           }, fail);
@@ -2672,10 +2837,14 @@
           }, fail);
           return;
         }
-        setLabel("正在准备 0%");
-        window.__fetchBytes(path, function(got, total){
-          if (total) setLabel("正在准备 " + Math.min(99, Math.round(got / total * 100)) + "%");
-        }, { repo: book.repo, validate: validBookBytes("pdf") }).then(function(x){
+        setLabel("正在准备 连接中");
+        var expPdf = window.__sizeBytes(book.size), lastPdf = 0;
+        window.__fetchBytes(path, function(got, total, _u, note){
+          var denom = total || expPdf;
+          var pct = denom ? Math.max(lastPdf, Math.min(99, Math.round(got / denom * 100))) : null;
+          if (pct != null) lastPdf = pct;
+          setLabel(progressLabel("正在准备 ", pct, got, note));
+        }, { repo: book.repo, expectedBytes: expPdf, validate: validBookBytes("pdf"), validateHead: validHead("pdf") }).then(function(x){
           if (btn) btn.innerHTML = orig;
           window.location = URL.createObjectURL(new Blob([x.buf], { type: "application/pdf" }));
         }).catch(fail);
@@ -5304,9 +5473,13 @@ document.addEventListener('click',async function(e){
   if(a.getAttribute('data-native')==='1' && !/\.b64$/.test(href)){
     /* 在浏览器打开 PDF：竞速拉齐校验后打开本身；直跳镜像地址在国内常白屏 */
     try{
-      var xp=await window.__fetchBytes(href,function(got,total){
-        if(total) setLabel('正在准备 '+Math.min(99,Math.round(got/total*100))+'%');
-      },{repo:repo,validate:function(buf){var u=new Uint8Array(buf,0,4);return buf.byteLength>100&&u[0]===0x25&&u[1]===0x50;}});
+      var expN=window.__sizeBytes(a.getAttribute('data-size')); var lastN=0;
+      var xp=await window.__fetchBytes(href,function(got,total,_u,note){
+        var denom=total||expN; var pct=denom?Math.max(lastN,Math.min(99,Math.round(got/denom*100))):null;
+        if(pct!=null)lastN=pct;
+        setLabel(window.__progressLabel('正在准备 ',pct,got,note));
+      },{repo:repo,expectedBytes:expN,validate:function(buf){var u=new Uint8Array(buf,0,4);return buf.byteLength>100&&u[0]===0x25&&u[1]===0x50;},
+        validateHead:function(u){return u.byteLength<4||(u[0]===0x25&&u[1]===0x50);}});
       window.location=URL.createObjectURL(new Blob([xp.buf],{type:'application/pdf'}));
     }catch(e2){
       setLabel('正在找最快的路…');
@@ -5317,22 +5490,32 @@ document.addEventListener('click',async function(e){
   }
   if(a.getAttribute('data-raw')==='1'){
    var n=parseInt(a.getAttribute('data-parts')||'0',10);
-   var bufs=new Array(n); var nx=0; var doneParts=0;
-   async function worker(){ while(nx<n){ var i=nx++;
-     var x=await window.__fetchBytes(base+'.'+(i+1)+'.b64',function(got,total){
-       var pct=Math.min(99,Math.round((doneParts+(total?got/total:0))/n*100));
-       setLabel((isDl?'正在下载 ':'正在准备 ')+pct+'%');
-     },{repo:repo});
-     bufs[i]=x.buf; doneParts++; setLabel((isDl?'正在下载 ':'正在准备 ')+Math.min(99,Math.round(doneParts/n*100))+'%');
+   var bufs=new Array(n); var nx=0; var lastPct=0;
+   var partGot=new Array(n).fill(0), partTot=new Array(n).fill(0);
+   var emitParts=function(note){ var g=0,t=0;
+     for(var k=0;k<n;k++){g+=partGot[k];t+=partTot[k]||8388608;}
+     var pct=t?Math.max(lastPct,Math.min(99,Math.round(g/t*100))):null;
+     if(pct!=null)lastPct=pct;
+     setLabel(window.__progressLabel(isDl?'正在下载 ':'正在准备 ',pct,g,note)); };
+   async function worker(){ while(nx<n){ var i=nx++; var x=null;
+     for(var att=0;att<2&&!x;att++){
+       try{ x=await window.__fetchBytes(base+'.'+(i+1)+'.b64',function(got,total,_u,note){
+         partGot[i]=Math.max(partGot[i],got); if(total)partTot[i]=total; emitParts(note);
+       },{repo:repo,expectedBytes:8388608}); }catch(e){ if(att===1)throw e; }
+     }
+     bufs[i]=x.buf; partGot[i]=x.buf.byteLength; partTot[i]=x.buf.byteLength; emitParts('');
    } }
-   await Promise.all([worker(),worker()]);
+   await Promise.all([worker(),worker(),worker()]);
    saveBlob(new Blob(bufs,{type:mime0}));
    a.innerHTML=orig; return;
   }
   if(!/\.b64$/.test(href)){
-   var got0=await window.__fetchBytes(href,function(got,total){
-     if(total) setLabel('正在下载 '+Math.min(99,Math.round(got/total*100))+'%');
-   },{repo:repo,validate:function(buf){
+   var expD=window.__sizeBytes(a.getAttribute('data-size')); var lastD=0;
+   var got0=await window.__fetchBytes(href,function(got,total,_u,note){
+     var denom=total||expD; var pct=denom?Math.max(lastD,Math.min(99,Math.round(got/denom*100))):null;
+     if(pct!=null)lastD=pct;
+     setLabel(window.__progressLabel('正在下载 ',pct,got,note));
+   },{repo:repo,expectedBytes:expD,validate:function(buf){
      if(!buf||buf.byteLength<100) return false;
      var u=new Uint8Array(buf,0,Math.min(64,buf.byteLength));
      if(/\.pdf$/i.test(dlName0)) return u[0]===0x25&&u[1]===0x50;
@@ -5351,7 +5534,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101m" defer></script>
+<script src="upload.js?v=20270101n" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
