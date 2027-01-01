@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101l" />
+    <link rel="stylesheet" href="upload.css?v=20270101m" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -193,6 +193,14 @@
       .auth-forgot button{background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;padding:3px 1px;text-decoration:underline dashed;text-underline-offset:3px;font-family:inherit}
       .auth-forgot button:hover{color:var(--teal-dark)}
       .auth-forgot button[disabled]{opacity:.55;cursor:default}
+      .auth-otp-sub{margin:0 0 18px;color:var(--muted);font-size:13.5px;line-height:1.65;text-align:left;word-break:break-all}
+      .auth-otp-sub b{color:var(--ink);font-weight:600}
+      .auth-otp-boxes{display:flex;gap:7px;margin:0 0 18px}
+      .auth-otp-boxes input{flex:1;min-width:0;width:100%;box-sizing:border-box;height:56px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font-size:22px;font-weight:600;text-align:center;font-family:inherit;padding:0}
+      .auth-otp-boxes input:focus{outline:2px solid var(--teal);outline-offset:-1px;border-color:transparent}
+      .auth-otp-resend{display:block;margin:0 auto 16px;background:none;border:0;color:var(--muted);font-size:13.5px;cursor:pointer;padding:4px 8px;font-family:inherit}
+      .auth-otp-resend:not([disabled]){color:var(--teal-dark);text-decoration:underline;text-underline-offset:3px}
+      .auth-otp-resend[disabled]{opacity:.65;cursor:default}
       .auth-msg{font-size:13.5px;line-height:1.6;margin:0 0 12px;color:var(--err)}
       .auth-msg.ok{color:var(--ok)}
       .auth-submit{width:100%;background:var(--btn);color:#fff;border:0;border-radius:9px;padding:12px 0;font-size:15px;font-weight:600;cursor:pointer}
@@ -595,6 +603,24 @@
         </form>
         <p class="auth-switch" id="authSwitchLine">还没有账号？<button type="button" id="authSwitch">去注册</button></p>
       </div>
+      <div id="authOtpWrap" hidden>
+        <h3 style="text-align:left;font-size:19px;margin-bottom:10px">恢复您的帐户访问权限</h3>
+        <p class="auth-otp-sub">请输入我们发送到您邮箱 <b id="authOtpEmail"></b> 的验证码。</p>
+        <form id="authOtpForm" novalidate>
+          <div class="auth-otp-boxes" id="authOtpBoxes">
+            <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="验证码第1位" />
+            <input type="text" inputmode="numeric" maxlength="1" aria-label="验证码第2位" />
+            <input type="text" inputmode="numeric" maxlength="1" aria-label="验证码第3位" />
+            <input type="text" inputmode="numeric" maxlength="1" aria-label="验证码第4位" />
+            <input type="text" inputmode="numeric" maxlength="1" aria-label="验证码第5位" />
+            <input type="text" inputmode="numeric" maxlength="1" aria-label="验证码第6位" />
+          </div>
+          <button type="button" class="auth-otp-resend" id="authOtpResend" disabled>重新发送代码</button>
+          <p class="auth-msg" id="authOtpMsg" hidden></p>
+          <button type="submit" class="auth-submit" id="authOtpSubmit">登录</button>
+        </form>
+        <p class="auth-switch"><button type="button" id="authOtpBack">返回登录</button></p>
+      </div>
       <div id="authResetWrap" hidden>
         <h3>设置新密码</h3>
         <p class="auth-sub">给账号设置一个新密码，至少 6 位</p>
@@ -753,7 +779,6 @@
       <div class="drawer-domain">
         <h3>✓ 自由档案 域名</h3>
         <a href="https://uhigihedud84-ai.github.io/ziyou-dangan/">uhigihedud84-ai.github.io/ziyou-dangan</a>
-        <a href="http://zydn.duckdns.org/">zydn.duckdns.org</a>
         <button type="button" id="saveAccessInfo">⤓ 保存访问信息（TXT）</button>
       </div>
     </aside>
@@ -2800,6 +2825,10 @@
       var authBusy = false;
       var authResetting = false; /* 点了邮箱重置链接回来，正在设新密码 */
       var authRecoveryToken = "";
+      var authOtp = false; /* 忘记密码：邮箱6位验证码登录 */
+      var authOtpEmail = "";
+      var authOtpTimer = null;
+      var authOtpLeft = 0;
       var authRefreshTimer = null;
       function authSession(){
         try {
@@ -3146,9 +3175,10 @@
         authCard.setAttribute("aria-hidden", authOpen ? "false" : "true");
         authBtn.setAttribute("aria-expanded", authOpen ? "true" : "false");
         var s = authSession();
-        document.getElementById("authFormWrap").hidden = !!s || authResetting;
+        document.getElementById("authFormWrap").hidden = !!s || authResetting || authOtp;
+        document.getElementById("authOtpWrap").hidden = !authOtp;
         document.getElementById("authResetWrap").hidden = !authResetting;
-        document.getElementById("authUserWrap").hidden = !s || authResetting || authEditing || authManaging || authReviewing || authNoticing;
+        document.getElementById("authUserWrap").hidden = !s || authResetting || authOtp || authEditing || authManaging || authReviewing || authNoticing;
         document.getElementById("authEditWrap").hidden = !s || !authEditing;
         document.getElementById("authAdminWrap").hidden = !s || !authManaging || !authCanManageUsers(s);
         document.getElementById("authReviewWrap").hidden = !s || !authReviewing || !authCanReview(s);
@@ -3203,6 +3233,7 @@
         authManaging = false;
         authReviewing = false;
         authNoticing = false;
+        authOtp = false;
         authAvatarPending = undefined;
         authSetMsg("");
         paintAuth();
@@ -3272,7 +3303,81 @@
       }
       wireEye("authEye", "authPassword");
       wireEye("authResetEye", "authNewPassword");
-      /* 忘记密码：发重置邮件到注册邮箱，点邮件链接回来设新密码 */
+      /* 忘记密码：邮箱6位验证码登录（照参考图：恢复帐户访问权限）。
+         Supabase 邮件模板需含 {{ .Token }} 才会发6位码；模板里若还留着
+         登录链接，点链接回来也能直接登录（见页尾 magiclink 处理）。 */
+      function authOtpMsgShow(t, ok){
+        var m = document.getElementById("authOtpMsg");
+        m.textContent = t || ""; m.hidden = !t; m.classList.toggle("ok", !!ok);
+      }
+      function authOtpInputs(){
+        return Array.prototype.slice.call(document.querySelectorAll("#authOtpBoxes input"));
+      }
+      function authOtpCode(){
+        return authOtpInputs().map(function(i){ return i.value; }).join("");
+      }
+      function authOtpClear(){
+        authOtpInputs().forEach(function(i){ i.value = ""; });
+      }
+      function authOtpPaintResend(){
+        var b = document.getElementById("authOtpResend");
+        if (authOtpLeft > 0){
+          b.disabled = true;
+          b.textContent = "重新发送代码（" + authOtpLeft + "秒）";
+        } else {
+          b.disabled = authBusy;
+          b.textContent = "重新发送代码";
+        }
+      }
+      function authOtpStartCountdown(){
+        authOtpLeft = 60;
+        authOtpPaintResend();
+        if (authOtpTimer) clearInterval(authOtpTimer);
+        authOtpTimer = setInterval(function(){
+          authOtpLeft--;
+          if (authOtpLeft <= 0){ authOtpLeft = 0; clearInterval(authOtpTimer); authOtpTimer = null; }
+          authOtpPaintResend();
+        }, 1000);
+      }
+      function authOtpSend(email, isResend){
+        authBusy = true;
+        if (isResend){ authOtpMsgShow(""); authOtpPaintResend(); }
+        else { authSetMsg(""); paintAuth(); }
+        var back = location.origin + location.pathname;
+        return authFetch("/auth/v1/otp?redirect_to=" + encodeURIComponent(back),
+          { email: email, create_user: false }).then(function(r){
+          authBusy = false;
+          if (r.ok){
+            authOtpEmail = email;
+            authOtp = true;
+            document.getElementById("authOtpEmail").textContent = email;
+            authOtpClear();
+            authOtpMsgShow("");
+            paintAuth();
+            authOtpStartCountdown();
+            var first = authOtpInputs()[0];
+            if (first) setTimeout(function(){ first.focus(); }, 120);
+            return true;
+          }
+          paintAuth(); authOtpPaintResend();
+          var d = r.data || {};
+          var all = String((d.error_code || d.code || d.error || "") + " " + (d.msg || d.message || "")).toLowerCase();
+          var text;
+          if (all.indexOf("rate") >= 0 || all.indexOf("too many") >= 0 || r.status === 429)
+            text = "发送太频繁了，等一分钟再点重新发送。";
+          else if (all.indexOf("not found") >= 0 || all.indexOf("no user") >= 0 || all.indexOf("signups not allowed") >= 0 || all.indexOf("otp_disabled") >= 0)
+            text = "这个邮箱还没注册过，先返回注册；注册过的邮箱才能用验证码登录。";
+          else
+            text = "验证码没发出去，再试一次；还不行就检查一下网络。";
+          if (isResend) authOtpMsgShow(text); else authSetMsg(text);
+          return false;
+        }).catch(function(){
+          authBusy = false; paintAuth(); authOtpPaintResend();
+          var text = "连不上登录服务器，检查一下网络再试。国内不开代理时也可能连不上，可以换个网络试试。";
+          if (isResend) authOtpMsgShow(text); else authSetMsg(text);
+          return false;
+        });
+      }
       document.getElementById("authForgot").addEventListener("click", function(){
         if (authBusy) return;
         var email = document.getElementById("authEmail").value.trim();
@@ -3281,18 +3386,71 @@
           document.getElementById("authEmail").focus();
           return;
         }
-        authBusy = true; authSetMsg(""); paintAuth();
-        var back = location.origin + location.pathname;
-        authFetch("/auth/v1/recover?redirect_to=" + encodeURIComponent(back), { email: email }).then(function(r){
-          authBusy = false; paintAuth();
-          if (r.ok){
-            authSetMsg("重置邮件已发到 " + email + "，去邮箱点链接回来设置新密码。没看到就翻一下垃圾邮件。", true);
-          } else {
-            authSetMsg(authErrorText(r, "login"));
+        authOtpSend(email, false);
+      });
+      document.getElementById("authOtpResend").addEventListener("click", function(){
+        if (authBusy || authOtpLeft > 0 || !authOtpEmail) return;
+        authOtpSend(authOtpEmail, true);
+      });
+      document.getElementById("authOtpBack").addEventListener("click", function(){
+        authOtp = false; authMode = "login"; authOtpClear(); authOtpMsgShow(""); paintAuth();
+      });
+      /* 6个格子：输一位自动跳下一格，退格回上一格，粘贴整串自动分格 */
+      authOtpInputs().forEach(function(inp, idx, arr){
+        inp.addEventListener("input", function(){
+          var digits = inp.value.replace(/\D/g, "");
+          if (digits.length > 1){
+            digits.slice(0, 6).split("").forEach(function(ch, j){
+              if (arr[idx + j]) arr[idx + j].value = ch;
+            });
+            var next = arr[Math.min(idx + digits.length, 5)];
+            if (next) next.focus();
+            return;
           }
+          inp.value = digits;
+          if (digits && idx < 5) arr[idx + 1].focus();
+        });
+        inp.addEventListener("keydown", function(e){
+          if (e.key === "Backspace" && !inp.value && idx > 0){
+            e.preventDefault();
+            arr[idx - 1].value = "";
+            arr[idx - 1].focus();
+          }
+        });
+        inp.addEventListener("paste", function(e){
+          var text = "";
+          try { text = (e.clipboardData || window.clipboardData).getData("text"); } catch (err) {}
+          var digits = String(text || "").replace(/\D/g, "").slice(0, 6);
+          if (!digits) return;
+          e.preventDefault();
+          digits.split("").forEach(function(ch, j){ if (arr[j]) arr[j].value = ch; });
+          arr[Math.min(digits.length, 5)].focus();
+        });
+      });
+      document.getElementById("authOtpForm").addEventListener("submit", function(e){
+        e.preventDefault();
+        if (authBusy) return;
+        var code = authOtpCode();
+        if (!/^\d{6}$/.test(code)){ authOtpMsgShow("把邮箱里的6位验证码填完整。"); return; }
+        authBusy = true; authOtpMsgShow("");
+        var btn = document.getElementById("authOtpSubmit");
+        btn.disabled = true; btn.textContent = "请稍等…"; authOtpPaintResend();
+        authFetch("/auth/v1/verify", { type: "email", email: authOtpEmail, token: code }).then(function(r){
+          authBusy = false; btn.disabled = false; btn.textContent = "登录"; authOtpPaintResend();
+          if (r.ok && r.data && r.data.access_token){
+            authSaveSession(r.data);
+            authProfileRole = "basic"; authProfilePremiumUntil = null; authProfileFor = "";
+            authOtp = false; authOtpClear();
+            document.getElementById("authPassword").value = "";
+            paintAuthBtn();
+            authSyncProfile();
+            closeAuth();
+            return;
+          }
+          authOtpMsgShow("验证码不对或已过期，检查一下邮箱里最新那封；过期了就点重新发送。");
         }).catch(function(){
-          authBusy = false; paintAuth();
-          authSetMsg("连不上登录服务器，检查一下网络再试。国内不开代理时也可能连不上，可以换个网络试试。");
+          authBusy = false; btn.disabled = false; btn.textContent = "登录"; authOtpPaintResend();
+          authOtpMsgShow("连不上登录服务器，检查一下网络再试。");
         });
       });
       function authResetMsgShow(t, ok){
@@ -3706,6 +3864,21 @@
       });
       /* 给以后审核/限额功能留的入口：当前登录用户（没登录返回 null） */
       window.ziyouAuthUser = function(){ var s = authSession(); return s ? s.user : null; };
+      window.__ziyouMagicLogin = function(rp){
+        authFetch("/auth/v1/user", null, rp.access_token, "GET").then(function(r){
+          if (r.ok && r.data && r.data.email){
+            authSaveSession({
+              access_token: rp.access_token,
+              refresh_token: rp.refresh_token || "",
+              expires_in: parseInt(rp.expires_in, 10) || 3600,
+              user: r.data
+            });
+            authProfileRole = "basic"; authProfilePremiumUntil = null; authProfileFor = "";
+            paintAuthBtn();
+            authSyncProfile();
+          }
+        }).catch(function(){});
+      };
       window.__ziyouStartReset = function(token){
         authRecoveryToken = token;
         authResetting = true;
@@ -5069,13 +5242,18 @@
       /* 邮箱重置链接回来：#access_token=...&type=recovery，先拦下设新密码，
          别把这串当书 id 打开。令牌只留在内存，用完清掉，地址栏也抹掉。 */
       var recoveryHash = (location.hash || "").slice(1);
-      if (recoveryHash.indexOf("type=recovery") >= 0 && recoveryHash.indexOf("access_token=") >= 0){
+      if (recoveryHash.indexOf("access_token=") >= 0){
         var rp = {};
         recoveryHash.split("&").forEach(function(kv){
           var i = kv.indexOf("=");
           if (i > 0) rp[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
         });
-        if (rp.access_token && window.__ziyouStartReset) window.__ziyouStartReset(rp.access_token);
+        if (rp.type === "recovery"){
+          if (rp.access_token && window.__ziyouStartReset) window.__ziyouStartReset(rp.access_token);
+        } else if (rp.access_token && window.__ziyouMagicLogin){
+          /* 验证码邮件里若还有登录链接，点链接回来直接登录 */
+          window.__ziyouMagicLogin(rp);
+        }
       }
       var initId = location.hash && location.hash.length > 1 && location.hash.indexOf("access_token=") < 0 ? decodeURIComponent(location.hash.slice(1)) : "";
       try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
@@ -5173,7 +5351,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101l" defer></script>
+<script src="upload.js?v=20270101m" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
