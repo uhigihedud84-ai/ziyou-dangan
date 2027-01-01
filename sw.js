@@ -1,19 +1,27 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v92";
+var CACHE = "ziyou-dangan-v93";
+/* 安装时只预缓存小文件立刻装好：以前 addAll 等 index+upload.js 五百多KB
+   全下完才算装好，网慢时装桌面一直卡“正在安装”。大文件改后台慢慢补，
+   补不上也不挡安装，页面打开时本来就会走网络优先再存缓存。 */
 var SHELL = [
-  "./",
-  "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
-  "./icon-maskable.svg",
+  "./icon-maskable.svg"
+];
+var SHELL_LAZY = [
+  "./index.html",
   "./upload.css?v=20270101j",
   "./upload.js?v=20270101j"
 ];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(
-    caches.open(CACHE).then(function (c) { return c.addAll(SHELL); })
-      .then(function () { return self.skipWaiting(); })
+    caches.open(CACHE).then(function (c) {
+      SHELL_LAZY.forEach(function (u) { c.add(u).catch(function () {}); });
+      return Promise.all(SHELL.map(function (u) {
+        return c.add(u).catch(function () {});
+      }));
+    }).then(function () { return self.skipWaiting(); })
   );
 });
 
