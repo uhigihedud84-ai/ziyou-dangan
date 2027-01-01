@@ -865,7 +865,7 @@
       if (i >= urls.length) return Promise.reject(new Error("jszip load failed"));
       return new Promise(function(resolve, reject){
         var s = document.createElement("script");
-        var timer = setTimeout(function(){ s.remove(); reject(new Error("timeout")); }, 9000);
+        var timer = setTimeout(function(){ s.remove(); reject(new Error("timeout")); }, 6000);
         s.src = urls[i++];
         s.onload = function(){ clearTimeout(timer); window.JSZip ? resolve(window.JSZip) : reject(new Error("no jszip")); };
         s.onerror = function(){ clearTimeout(timer); s.remove(); reject(new Error("error")); };
@@ -1397,17 +1397,20 @@
       return out;
     }).catch(function () { return fromName; });
   }
-  /* 识别队列：最多3本同时读，批量选20本不卡手机 */
-  var metaQueue = [], metaRunning = 0, uploadActive = 0;
+  /* 识别队列：2本同时读（大文件只准1本占重活），批量识别不再一本本排队等 */
+  var metaQueue = [], metaRunning = 0, metaHeavy = 0, uploadActive = 0;
   function queueDetect(file, titleEl, authorEl, guess, done, descEl, descLabelEl) {
     metaQueue.push({ file: file, titleEl: titleEl, authorEl: authorEl, guess: guess, done: done,
                      descEl: descEl || null, descLabelEl: descLabelEl || null });
     pumpMeta();
   }
   function pumpMeta() {
-    while (metaRunning < 1 && metaQueue.length && !uploadActive) {
+    while (metaRunning < 2 && metaQueue.length && !uploadActive) {
+      var headHeavy = metaQueue[0].file.size > 25 * 1024 * 1024;
+      if (headHeavy && metaHeavy >= 1 && metaRunning > 0) break;
       (function (job) {
-        metaRunning++;
+        var heavy = job.file.size > 25 * 1024 * 1024;
+        metaRunning++; if (heavy) metaHeavy++;
         Promise.race([detectMeta(job.file), new Promise(function(r){setTimeout(function(){r({});},9000);})]).then(function (meta) {
           /* 只预填：用户已改过的不覆盖 */
           if (isJunkMeta(job.titleEl.value)) job.titleEl.value = job.guess;
@@ -1429,7 +1432,7 @@
           }
           if (job.done) job.done(meta);
         }).catch(function () { if (job.done) job.done({}); })
-          .then(function () { metaRunning--; pumpMeta(); });
+          .then(function () { metaRunning--; if (heavy) metaHeavy--; pumpMeta(); });
       })(metaQueue.shift());
     }
   }
@@ -1763,6 +1766,7 @@
   var batchRunning = false;
   var catalogueRetryEntry = null;   /* 单本文件已传、只差书目时记住条目，重试不重传文件 */
   function setItemStatus(item, msg, cls, pct) {
+    if (typeof pct === "number") item._pct = pct;
     item.stEl.textContent = msg;
     item.stEl.className = "st" + (cls ? " " + cls : "");
     if (typeof pct === "number") {
@@ -1877,27 +1881,55 @@
     var remain = zipQueue.books.length - zipQueue.cursor;
     return zipQueue.batchNo + Math.ceil(remain / MAX_BATCH);
   }
-  /* 按批提取：只解当前批的书（最多 20 本、解出总大小约 500MB 内），
-     传完这批文件就释放，下一批再解。超大本跳过计数，不占批内名额。 */
-  function extractZipBatch() {
-    var q = zipQueue, files = [], batchBytes = 0;
-    function step() {
-      if (files.length >= MAX_BATCH || q.cursor >= q.books.length) return Promise.resolve(files);
-      var b = q.books[q.cursor];
-      var unc = b.entry._data && b.entry._data.uncompressedSize;
-      if (unc && unc > MAX_MB * 1024 * 1024) { q.cursor++; q.skipped++; q.huge++; return step(); }
-      /* 单批解出别爆内存：这本加上会超约 500MB 就留到下一批（批里至少先有一本） */
-      if (files.length && unc && batchBytes + unc > MAX_ZIP_MB * 1024 * 1024) return Promise.resolve(files);
-      q.cursor++;
-      return b.entry.async("blob").then(function (blob) {
-        if (!blob.size) { q.skipped++; return step(); }
-        if (blob.size > MAX_MB * 1024 * 1024) { q.skipped++; q.huge++; return step(); }
-        batchBytes += blob.size;
-        files.push(new File([blob], b.name, { type: ZIP_MIME[b.fmt] || "" }));
-        return step();
-      }).catch(function () { q.skipped++; return step(); });
-    }
-    return step();
+  /* 按批提取：只解当前批（最多20本、解出总大小约256MB内防手机内存爆），
+     小本2本并行解、大本串行，解包进度实时回报，传完释放下一批再解。
+     超大本/解不开跳过计数并记名字，不占批内名额。 */
+  var MAX_BATCH_BYTES = 256 * 1024 * 1024;
+  function extractZipBatch(onProgress) {
+    var q = zipQueue, out = [], reserved = 0, active = 0, extracted = 0;
+    return new Promise(function (resolve) {
+      function finish() {
+        out.sort(function (a, b) { return a.idx - b.idx; });
+        resolve(out.map(function (x) { return x.file; }));
+      }
+      function pump() {
+        while (active < 2 && out.length + active < MAX_BATCH && q.cursor < q.books.length) {
+          var b = q.books[q.cursor];
+          var unc = (b.entry._data && b.entry._data.uncompressedSize) || 0;
+          if (unc > MAX_MB * 1024 * 1024) { q.cursor++; q.skipped++; q.huge++; continue; }
+          if ((out.length || active) && unc && reserved + unc > MAX_BATCH_BYTES) break;
+          if (active && unc > 40 * 1024 * 1024) break; /* 大本等小本解完再单独解 */
+          var idx0 = q.cursor;
+          q.cursor++; active++; reserved += unc;
+          (function (book, at) {
+            var lastPct = -1;
+            book.entry.async("blob", function (meta) {
+              var pct = Math.round(meta.percent || 0);
+              if (onProgress && pct !== lastPct) { lastPct = pct; onProgress(extracted, book.name, pct); }
+            }).then(function (blob) {
+              active--; extracted++;
+              if (!blob.size) { q.skipped++; q.extractFailed.push(book.name); }
+              else if (blob.size > MAX_MB * 1024 * 1024) { q.skipped++; q.huge++; }
+              else out.push({ idx: at, file: new File([blob], book.name, { type: ZIP_MIME[book.fmt] || "" }) });
+              if (onProgress) onProgress(extracted, book.name, 100);
+              pump();
+            }).catch(function () {
+              active--; extracted++;
+              q.skipped++; q.extractFailed.push(book.name);
+              pump();
+            });
+          })(b, idx0);
+        }
+        if (!active) {
+          if (out.length >= MAX_BATCH || q.cursor >= q.books.length) return finish();
+          var nb = q.books[q.cursor];
+          var nunc = (nb.entry._data && nb.entry._data.uncompressedSize) || 0;
+          if (out.length && nunc && reserved + nunc > MAX_BATCH_BYTES) return finish();
+          if (!out.length && q.cursor < q.books.length) return pump();
+        }
+      }
+      pump();
+    });
   }
   function importZip(zipFile, auto) {
     if (batchRunning || submitBtn.disabled) { setStatus("正在上传，等传完再导入压缩包。", "err"); return; }
@@ -1906,7 +1938,13 @@
     }
     var btn = $("upZipBtn"); if (btn) btn.disabled = true;
     setStatus(packPrefix() + "正在解开压缩包…", "");
-    loadJsZipMulti().then(function (JSZip) { return JSZip.loadAsync(zipFile); }).then(function (zip) {
+    loadJsZipMulti().then(function (JSZip) {
+      var lastPct = -1;
+      return JSZip.loadAsync(zipFile, function (meta) {
+        var pct = Math.round(meta.percent || 0);
+        if (pct !== lastPct) { lastPct = pct; setStatus(packPrefix() + "正在解开压缩包… " + pct + "%", ""); }
+      });
+    }).then(function (zip) {
       var names = Object.keys(zip.files).sort();
       var books = [], skipped = 0, nested = 0;
       names.forEach(function (name) {
@@ -1924,9 +1962,12 @@
           (nested ? "（里面还有压缩包，要先自己解开再导）" : "") + "。");
       }
       zipQueue = { zip: zip, books: books, cursor: 0, total: books.length, batchNo: 1,
-        ok: 0, skipped: 0, skippedDup: 0, failed: 0, huge: 0, failedTitles: [], failedItems: [], seenTitles: {},
+        ok: 0, skipped: 0, skippedDup: 0, failed: 0, huge: 0, failedTitles: [], failedItems: [], extractFailed: [], seenTitles: {},
         stopped: false, running: false, batchProcessed: false };
-      return extractZipBatch().then(function (files) {
+      return extractZipBatch(function (done, name, pct) {
+        setStatus(packPrefix() + "正在解出这一批的书… 已解 " + done + " 本" +
+          (pct < 100 ? "（《" + name + "》" + pct + "%）" : ""), "");
+      }).then(function (files) {
         if (!files.length) {
           var huge0 = zipQueue.huge;
           zipQueue = null;
@@ -1990,16 +2031,20 @@
   function zipProgressText(live) {
     var q = zipQueue;
     var processed = typeof live === "number" ? live : q.ok + q.skipped + q.failed;
+    var cur = batchItems.filter(function (i) { return i.state === "uploading"; })[0];
     return packPrefix() + "压缩包自动传：第 " + q.batchNo + "/" + zipTotalBatches() + " 批，已处理 " +
-      processed + "/" + q.total + " 本（成功 " + q.ok + " 本），别关页面别锁屏…";
+      processed + "/" + q.total + " 本（成功 " + q.ok + " 本）" +
+      (cur ? "，正在传《" + cur.titleEl.value.trim() + "》" + (cur._pct || 0) + "%" : "") +
+      "，别关页面别锁屏…";
   }
   /* 等当前批识别完再传：识别队列一次一本、上传时暂停，
      不等的话第 2 批起书名作者介绍还没识别就传出去了 */
-  function waitMetaIdle() {
+  function waitMetaIdle(onWait) {
     return new Promise(function (resolve) {
       var waited = 0;
       (function check() {
-        if ((!metaQueue.length && !metaRunning) || waited >= 180000) return resolve();
+        if ((!metaQueue.length && !metaRunning) || waited >= 100000) return resolve();
+        if (onWait) onWait(metaQueue.length + metaRunning);
         waited += 300;
         setTimeout(check, 300);
       })();
@@ -2015,6 +2060,11 @@
     if (stopBtn) { stopBtn.hidden = false; stopBtn.disabled = false;
       stopBtn.textContent = "停止自动传（当前批传完就停）"; }
     var phase = "";
+    /* 防锁屏把传包掐断：能申请屏幕常亮就申请，传完释放 */
+    var wakeLock = null;
+    if (navigator.wakeLock && navigator.wakeLock.request) {
+      navigator.wakeLock.request("screen").then(function (wl) { wakeLock = wl; }).catch(function () {});
+    }
     var progressTimer = setInterval(function () {
       if (!q.running || q.stopped) return;
       var live = q.ok + q.skipped + q.failed + batchItems.filter(function (i) {
@@ -2022,9 +2072,10 @@
                i.state === "failed" || i.state === "catalogue-failed";
       }).length;
       setStatus(zipProgressText(Math.min(live, q.total)) + phase, "");
-    }, 2000);
+    }, 1000);
     function finish(errMsg) {
       clearInterval(progressTimer);
+      if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
       q.running = false;
       batchRunning = false;
       submitBtn.disabled = false;
@@ -2054,8 +2105,12 @@
             " 本，跳过 " + (zipPacks.skipped + q.skipped) + " 本，失败 " + (zipPacks.failed + q.failed) + " 本。\n"
           : "";
         zipPacks = null;
+        var extractNote = q.extractFailed && q.extractFailed.length
+          ? "\n解不开跳过的：" + q.extractFailed.slice(0, 5).map(function (n) { return "《" + n + "》"; }).join("") +
+            (q.extractFailed.length > 5 ? "等 " + q.extractFailed.length + " 本" : "") + "。"
+          : "";
         var resultText = packNote + "压缩包全部传完：成功 " + q.ok + " 本，跳过 " + q.skipped +
-          " 本（其中同名同格式 " + (q.skippedDup || 0) + " 本），失败 " + q.failed + " 本。" +
+          " 本（其中同名同格式 " + (q.skippedDup || 0) + " 本），失败 " + q.failed + " 本。" + extractNote +
           (q.failedItems.length ? "\n" + q.failedItems.map(function (i) {
             return "《" + i.titleEl.value.trim() + "》：" + (i.error || "上传失败");
           }).join("\n") : "刷新首页就能看到。");
@@ -2085,7 +2140,10 @@
         q.batchNo++;
         phase = " 正在解开下一批…";
         setStatus(zipProgressText() + phase, "");
-        return extractZipBatch().then(function (files) {
+        return extractZipBatch(function (done, name, pct) {
+          phase = " 正在解开下一批… 已解 " + done + " 本" + (pct < 100 ? "（《" + name + "》" + pct + "%）" : "");
+          setStatus(zipProgressText() + phase, "");
+        }).then(function (files) {
           if (!files.length) { finish(); return; }   /* 剩下的全是超大/解不开，已计数跳过 */
           zipFiles = files;
           q.batchProcessed = false;
@@ -2098,7 +2156,10 @@
       if ((q.batchNo > 1 || (zipPacks && zipPacks.idx > 0)) && (metaQueue.length || metaRunning)) {
         phase = " 正在识别这一批的书名作者介绍…";
         setStatus(zipProgressText() + phase, "");
-        return waitMetaIdle().then(function () {
+        return waitMetaIdle(function (left) {
+          phase = " 正在识别这一批的书名作者介绍… 还剩 " + left + " 本";
+          setStatus(zipProgressText() + phase, "");
+        }).then(function () {
           if (q.stopped) { finish(); return; }
           return loop();
         });

@@ -17,7 +17,7 @@
     <link rel="apple-touch-icon" href="icon.svg" />
     <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="preconnect" href="https://wetfwagruuepgbtiwgjl.supabase.co" crossorigin />
-    <link rel="stylesheet" href="upload.css?v=20270101n" />
+    <link rel="stylesheet" href="upload.css?v=20270101o" />
     <title>自由档案 · 公开合法书籍</title>
     <meta name="description" content="通往知识和文化的免费电子书库" />
     <meta property="og:type" content="website" />
@@ -998,6 +998,7 @@
             <p class="up-status" id="upStatus" role="status"></p>
             <div class="up-result" id="upResult" hidden><p id="upResultText"></p><button type="button" class="up-retry-failed" id="upRetryFailed" hidden>重试失败的书</button></div>
           </form>
+          <p class="hint"><button type="button" class="up-clear" id="upGoZipTool">压缩工具 / 我的上传</button></p>
           <div class="up-manage">
             <button type="button" class="up-manage-toggle" id="upManageToggle" aria-expanded="false">
               <span>我上传的书<span id="upMyCount"></span></span><span class="up-manage-arrow" aria-hidden="true">›</span>
@@ -1724,9 +1725,7 @@
         renderHomeView();
         if (action){ cancelRestore(); action(); }
       }
-      function showUploadView(){
-        if (navView === "upload") return;
-        saveViewScroll(); cancelRestore();
+      function renderUploadView(){
         var er = document.getElementById("epubReader");
         if (er && !er.hidden) closeEpubReader();
         homeView.hidden = true; detailView.hidden = true;
@@ -1737,6 +1736,11 @@
         var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
         document.getElementById("navHome").setAttribute("aria-pressed", "true");
         window.scrollTo(0, 0);
+      }
+      function showUploadView(){
+        if (navView === "upload") return;
+        saveViewScroll(); cancelRestore();
+        renderUploadView();
         window.__ziyouTrack("/upload", "上传页");
         navPush("upload", null, "#upload");
       }
@@ -1805,20 +1809,15 @@
           showLibraryView(true);
         } else if (st.view === "history"){
           showHistoryView(true);
+        } else if (st.view === "pubUpload" && !pubUpToolIntent && authKnownReviewer()){
+          navView = "upload"; navBookId = null;
+          renderUploadView();
         } else if (st.view === "cats" || st.view === "request" || st.view === "fix" || st.view === "pubUpload"){
           showSimpleView(st.view, true);
+          if (st.view === "pubUpload" && window.__pubUpPaint) window.__pubUpPaint();
         } else if (st.view === "upload"){
           navView = "upload"; navBookId = null;
-          var er2 = document.getElementById("epubReader");
-          if (er2 && !er2.hidden) closeEpubReader();
-          homeView.hidden = true; detailView.hidden = true;
-          var lv3 = document.getElementById("libraryView"); if (lv3) lv3.hidden = true;
-          var hv3 = document.getElementById("historyView"); if (hv3) hv3.hidden = true;
-          hideExtraViews();
-          var uv = document.getElementById("uploadView"); if (uv) uv.hidden = false;
-          var nuu = document.getElementById("navUpload"); if (nuu) nuu.setAttribute("aria-pressed", "true");
-          document.getElementById("navHome").setAttribute("aria-pressed", "true");
-          window.scrollTo(0, 0);
+          renderUploadView();
         }
       });
       function resetAll(){
@@ -2990,6 +2989,28 @@
       var authProfilePremiumUntil = null; /* 高级到期时间，null=永久（或还没跑到期 SQL） */
       var authProfileFor = "";
       var authProfileSyncing = false;
+      var authProfilePromise = null;
+      /* 角色本机缓存：管理者下次打开不用等同步就知道身份，上传入口不闪错页；
+         同步回来会覆盖，缓存过期最多短暂多看一个令牌页，无安全问题 */
+      function authRestoreRoleCache(s){
+        s = s || authSession();
+        if (!s || !s.user.id || authProfileFor === s.user.id) return;
+        try {
+          var c = JSON.parse(localStorage.getItem("ziyou_role_cache_v1") || "null");
+          if (c && c.id === s.user.id && c.role){
+            authProfileRole = c.role;
+            authProfilePremiumUntil = c.until || null;
+            authProfileFor = s.user.id;
+          }
+        } catch (e) {}
+      }
+      function authKnownReviewer(s){
+        s = s || authSession();
+        if (!s) return false;
+        if (authIsAdmin(s)) return true;
+        authRestoreRoleCache(s);
+        return authProfileFor === s.user.id && authCanReview(s);
+      }
       var authAvatarPending = undefined; /* undefined=没改头像，null=移除，字符串=新头像data URI */
       var authBusy = false;
       var authResetting = false; /* 点了邮箱重置链接回来，正在设新密码 */
@@ -3135,10 +3156,11 @@
       }
       function authSyncProfile(){
         var s = authSession();
-        if (!s || !s.user.id || authProfileSyncing) return Promise.resolve(false);
+        if (!s || !s.user.id) return Promise.resolve(false);
+        if (authProfileSyncing && authProfilePromise) return authProfilePromise;
         authProfileSyncing = true;
         var nick = (s.user.user_metadata && s.user.user_metadata.nickname) || "";
-        return authFetch("/rest/v1/profiles?on_conflict=user_id",
+        authProfilePromise = authFetch("/rest/v1/profiles?on_conflict=user_id",
           { user_id: s.user.id, email: s.user.email, nickname: nick },
           s.access_token, "POST",
           { "Prefer": "resolution=merge-duplicates,return=representation" })
@@ -3150,6 +3172,8 @@
               authProfileRole = r.data[0].role || "basic";
               authProfilePremiumUntil = r.data[0].premium_until || null;
               authProfileFor = s.user.id;
+              try { localStorage.setItem("ziyou_role_cache_v1", JSON.stringify(
+                { id: s.user.id, role: authProfileRole, until: authProfilePremiumUntil })); } catch (e) {}
               paintAuth();
               refreshAdminBadges(true);
               return true;
@@ -3160,10 +3184,14 @@
             return false;
           }).catch(function(){
             authProfileSyncing = false;
-            authProfileRole = "basic"; authProfilePremiumUntil = null; authProfileFor = s.user.id;
+            /* 同步失败别把缓存里已知的管理者打回基本：有缓存就保留 */
+            if (authProfileFor !== s.user.id){
+              authProfileRole = "basic"; authProfilePremiumUntil = null; authProfileFor = s.user.id;
+            }
             paintAuth();
             return false;
           });
+        return authProfilePromise;
       }
       function paintAvatarEl(el, s, data){
         if (!el) return;
@@ -3248,6 +3276,7 @@
       }, true);
       function paintAuthBtn(){
         var s = authSession();
+        authRestoreRoleCache(s);
         var mu = document.getElementById("menuUpload");
         if (mu) mu.hidden = !authCanReview(s);
         if (window.__pubUpPaint) window.__pubUpPaint();
@@ -4077,6 +4106,7 @@
         m.classList.toggle("ok", !!ok);
       }
       var pubUpTab = "add";
+      var pubUpToolIntent = false; /* 管理员从令牌页点压缩工具进来时，别被路由送回令牌页 */
       function pubMyMsgShow(text, ok){
         var m = document.getElementById("pubMyMsg");
         m.textContent = text || ""; m.hidden = !text;
@@ -5184,16 +5214,39 @@
       document.getElementById("menuFix").addEventListener("click", function(){
         closeMenu(function(){ showSimpleView("fix", false); });
       });
-      document.getElementById("menuUpload").addEventListener("click", function(e){
+      /* 上传入口一致：始建者/管理者点“上传书籍”和“上传（管理员专用）”
+         都进令牌批量页（管理员专用由 upload.js 的 menuUpload 处理）；
+         普通用户进公开上传待审核页，未登录进待审核页看先登录提示。
+         角色还没同步回来时等同步（最多6秒）再分流，不先闪三栏页。 */
+      function openUploadEntry(){
         var s = authSession();
-        if (s && authCanReview(s) && !authIsAdmin(s)){
-          e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-          pubUpTab = "add";
-          closeMenu(function(){ showSimpleView("pubUpload", false); if (window.__pubUpPaint) window.__pubUpPaint(); });
+        function goPub(){
+          pubUpToolIntent = false;
+          showSimpleView("pubUpload", false);
+          if (window.__pubUpPaint) window.__pubUpPaint();
         }
-      }, true);
+        if (!s){ goPub(); return; }
+        if (authKnownReviewer(s)){ showUploadView(); return; }
+        if (authProfileFor === s.user.id){ goPub(); return; }
+        var done = false;
+        var timer = setTimeout(function(){ if (!done){ done = true; goPub(); } }, 6000);
+        authSyncProfile().then(function(){
+          if (done) return;
+          done = true; clearTimeout(timer);
+          var cur = authSession();
+          if (cur && cur.user.id === s.user.id && authKnownReviewer(cur)) showUploadView();
+          else goPub();
+        });
+      }
       document.getElementById("menuPubUpload").addEventListener("click", function(){
-        closeMenu(function(){ showSimpleView("pubUpload", false); if (window.__pubUpPaint) window.__pubUpPaint(); });
+        closeMenu(openUploadEntry);
+      });
+      var upGoZipTool = document.getElementById("upGoZipTool");
+      if (upGoZipTool) upGoZipTool.addEventListener("click", function(){
+        pubUpToolIntent = true;
+        pubUpTab = "zip";
+        showSimpleView("pubUpload", false);
+        if (window.__pubUpPaint) window.__pubUpPaint();
       });
 
       /* ---------- 表单转发到站长邮箱（FormSubmit，失败 mailto 兜底） ---------- */
@@ -5432,6 +5485,11 @@
         try { history.pushState({ ziyouNav: 1, view: initId, id: null, depth: 1 }, "", "#" + initId); } catch (e) {}
         if (initId === "library") showLibraryView(true);
         else if (initId === "history") showHistoryView(true);
+        else if (initId === "pubUpload" && authKnownReviewer()){
+          navView = "home"; navDepth = 0;
+          try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
+          showUploadView();
+        }
         else if (initId === "upload"){
           navView = "home"; navDepth = 0;
           try { history.replaceState({ ziyouNav: 1, view: "home", id: null, depth: 0 }, "", location.pathname + location.search); } catch (e) {}
@@ -5534,7 +5592,7 @@ document.addEventListener('click',async function(e){
  a.innerHTML=orig;
 });
 </script>
-<script src="upload.js?v=20270101n" defer></script>
+<script src="upload.js?v=20270101o" defer></script>
 <script>
 (function(){
   if ("serviceWorker" in navigator) {
