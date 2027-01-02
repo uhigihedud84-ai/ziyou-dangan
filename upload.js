@@ -317,9 +317,36 @@
     return out;
   }
 
+  /* ---------- AI 批量补介绍（intros.json 只填空 desc，不覆盖已有介绍） ----------
+     books.json 已 15MB，整文件推送会被 GitHub 拒（413），介绍单独存
+     intros.json，加载书目时合并进空 desc，详情页显示位置不变。 */
+  var introsMap = null;
+  function fillIntros(list) {
+    if (!introsMap || !Array.isArray(list)) return false;
+    var changed = false;
+    list.forEach(function (b) {
+      if (b && b.id && !String(b.desc || "").trim() && introsMap[b.id]) {
+        b.desc = introsMap[b.id]; changed = true;
+      }
+    });
+    return changed;
+  }
+  fetch("intros.json", { cache: "no-store" })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (map) {
+      if (!map || typeof map !== "object") return;
+      introsMap = map;
+      if (catCache.list) fillIntros(catCache.list);
+      if (Z && fillIntros(Z.BOOKS)) {
+        Z.renderList();
+        if (location.hash && location.hash.length > 1) Z.openBook(location.hash.slice(1));
+      }
+    }).catch(function () {});
+
   /* ---------- 合并 books.json 里的上传书目 ---------- */
   var lastLoadAt = 0;
   function applyServerList(serverList) {
+        fillIntros(serverList);
         var extra = mergePending(serverList);
         /* 先清掉页面里已不存在的上传书（刚删除的），再补新上传的 */
         var keep = {};

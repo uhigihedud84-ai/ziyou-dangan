@@ -1,5 +1,5 @@
 /* 自由档案 service worker: app shell cache, network-first pages */
-var CACHE = "ziyou-dangan-v99";
+var CACHE = "ziyou-dangan-v100";
 /* 安装时只预缓存小文件立刻装好：以前 addAll 等 index+upload.js 五百多KB
    全下完才算装好，网慢时装桌面一直卡“正在安装”。大文件改后台慢慢补，
    补不上也不挡安装，页面打开时本来就会走网络优先再存缓存。 */
@@ -11,7 +11,7 @@ var SHELL = [
 var SHELL_LAZY = [
   "./index.html",
   "./upload.css?v=20270101o",
-  "./upload.js?v=20270101o",
+  "./upload.js?v=20270102b",
   "./ai.js?v=20270102a"
 ];
 
@@ -76,7 +76,7 @@ self.addEventListener("fetch", function (e) {
     return;
   }
   /* books.json 直连网络不缓存，旧书目不能从 SW 里冒出来 */
-  if (url.pathname.endsWith("books.json")) return;
+  if (url.pathname.endsWith("books.json") || url.pathname.endsWith("intros.json")) return;
 
   /* static assets: cache first, refresh in background */
   e.respondWith(
